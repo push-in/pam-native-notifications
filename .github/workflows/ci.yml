@@ -1,0 +1,89 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  php:
+    name: PHP contracts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: '8.5'
+          tools: composer:v2
+          coverage: none
+      - name: Validate package metadata
+        run: composer validate --strict --no-check-lock
+      - name: Install the PAM Native core this plugin resolves to
+        run: composer update --prefer-dist --no-interaction --no-progress
+      - name: Run package contracts
+        run: composer test
+
+  android:
+    name: Android unit tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: '8.5'
+          tools: composer:v2
+          coverage: none
+      # The plugin compiles against the core's plugin-api module, so test it
+      # with the same pushinbr/pam-native release that `composer require` picks.
+      - name: Resolve the PAM Native core
+        id: core
+        run: |
+          set -euo pipefail
+          composer update --no-install --no-plugins --no-scripts --no-interaction --no-progress
+          version=$(jq -r '.packages[] | select(.name == "pushinbr/pam-native") | .version' composer.lock)
+          ref=$(jq -r '.packages[] | select(.name == "pushinbr/pam-native") | .source.reference' composer.lock)
+          if [ -z "$ref" ] || [ "$ref" = null ]; then
+            echo "::error::pushinbr/pam-native is missing from the resolved lock"
+            exit 1
+          fi
+          echo "Testing against pushinbr/pam-native ${version} (${ref})"
+          echo "ref=${ref}" >>"$GITHUB_OUTPUT"
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          repository: push-in/pam-native
+          ref: ${{ steps.core.outputs.ref }}
+          path: .pam-native-core
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+      - name: Install the Android platform
+        run: sdkmanager "platforms;android-36"
+      - name: Run JVM unit tests
+        run: >-
+          .pam-native-core/android/gradlew -p android --no-daemon --console=plain
+          -PpamNativeAndroid="$GITHUB_WORKSPACE/.pam-native-core/android"
+          testDebugUnitTest
+      - name: Upload test reports
+        if: failure()
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        with:
+          name: android-unit-test-reports
+          path: android/build/reports/tests/
+          retention-days: 7
