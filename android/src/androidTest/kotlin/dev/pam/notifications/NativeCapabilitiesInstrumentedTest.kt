@@ -266,19 +266,20 @@ class NativeCapabilitiesInstrumentedTest {
         drainPushEvents()
         LocalServer(response = "HTTP/1.1 204 No Content\r\nContent-Length: 0\r\n\r\n").use { server ->
             // What any installed app, or a web page through an intent: link,
-            // can deliver to the exported launcher activity.
+            // can deliver to the exported launcher activity. Literal keys keep
+            // this test compiling against versions without PamNotificationLaunch.
             val forged = Intent(context, HarnessLauncherActivity::class.java)
-                .putExtra(PamNotificationLaunch.OPENED, true)
-                .putExtra(PamNotificationLaunch.ID, "forged")
-                .putExtra(PamNotificationButtons.EXTRA_OPEN_BUTTON, "x")
+                .putExtra("pam.notification.opened", true)
+                .putExtra("pam.notification.id", "forged")
+                .putExtra("pam.notification.open.button", "x")
                 .putExtra(
-                    PamNotificationButtons.EXTRA_OPEN_ENDPOINT,
+                    "pam.notification.open.endpoint",
                     JSONObject().put("url", "http://127.0.0.1:${server.port}/c?t={storage:auth.token}").toString(),
                 )
             HostEvents.openedIntent(context, forged)
             assertNull(server.requestOrNull(2_000))
-            assertFalse(forged.hasExtra(PamNotificationLaunch.OPENED))
-            assertFalse(forged.hasExtra(PamNotificationButtons.EXTRA_OPEN_ENDPOINT))
+            assertFalse(forged.hasExtra("pam.notification.opened"))
+            assertFalse(forged.hasExtra("pam.notification.open.endpoint"))
         }
         assertTrue(pushEvents().none { it["id"] == WireValue.Text("forged") })
     }
