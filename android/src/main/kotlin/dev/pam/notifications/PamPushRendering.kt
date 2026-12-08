@@ -282,13 +282,18 @@ public object PamPushRendering {
         val tag = presentation.tag
         val notificationId = presentation.notificationId(id)
         val picture = style?.optString("image")?.takeIf { it.isNotEmpty() }?.let { PamConversationNotifications.picture(context, it) }
-        val launch = context.packageManager.getLaunchIntentForPackage(context.packageName)?.apply {
-            putExtra("pam.notification.opened", true)
-            putExtra("pam.notification.id", id)
-            putExtra("pam.notification.title", title)
-            putExtra("pam.notification.body", body)
-            putExtra("pam.notification.data", dataJson)
-            putExtra("pam.notification.deepLink", deepLink)
+        val launch = context.packageManager.getLaunchIntentForPackage(context.packageName)?.let { launch ->
+            PamNotificationLaunch.attach(
+                context,
+                launch,
+                mapOf(
+                    PamNotificationLaunch.ID to id,
+                    PamNotificationLaunch.TITLE to title,
+                    PamNotificationLaunch.BODY to body,
+                    PamNotificationLaunch.DATA to dataJson,
+                    PamNotificationLaunch.DEEP_LINK to deepLink,
+                ),
+            )
         }
         // A keyed rule replaces the previous notification of the subject; it
         // alerts again only once that one was dismissed (unless alertOnce(false)).

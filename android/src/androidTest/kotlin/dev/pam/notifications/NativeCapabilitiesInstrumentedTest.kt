@@ -1,6 +1,7 @@
 package dev.pam.notifications
 
 import dev.pam.nativeapp.modules.*
+import dev.pam.nativeapp.HostEvents
 import android.content.Context
 import androidx.core.app.NotificationManagerCompat
 import android.os.Build
@@ -258,6 +259,114 @@ class NativeCapabilitiesInstrumentedTest {
             .put("body", JSONObject().put("body", "{reply}")),
         dataJson = """{"chat_id":"42","user_id":"$account"}""",
     )
+
+    @Test
+    fun forgedNotificationOpenReachesNeitherTheEndpointNorPhp() {
+        context.getSharedPreferences("pam-native", Context.MODE_PRIVATE).edit().putString("auth.token", "secret").commit()
+        drainPushEvents()
+        LocalServer(response = "HTTP/1.1 204 No Content\r\nContent-Length: 0\r\n\r\n").use { server ->
+            // What any installed app, or a web page through an intent: link,
+            // can deliver to the exported launcher activity.
+            val forged = Intent(context, HarnessLauncherActivity::class.java)
+                .putExtra(PamNotificationLaunch.OPENED, true)
+                .putExtra(PamNotificationLaunch.ID, "forged")
+                .putExtra(PamNotificationButtons.EXTRA_OPEN_BUTTON, "x")
+                .putExtra(
+                    PamNotificationButtons.EXTRA_OPEN_ENDPOINT,
+                    JSONObject().put("url", "http://127.0.0.1:${server.port}/c?t={storage:auth.token}").toString(),
+                )
+            HostEvents.openedIntent(context, forged)
+            assertNull(server.requestOrNull(2_000))
+            assertFalse(forged.hasExtra(PamNotificationLaunch.OPENED))
+            assertFalse(forged.hasExtra(PamNotificationButtons.EXTRA_OPEN_ENDPOINT))
+        }
+        assertTrue(pushEvents().none { it["id"] == WireValue.Text("forged") })
+    }
+
+    @Test
+    fun signedOpenButtonStillSendsItsEndpointAndReachesPhp() {
+        context.getSharedPreferences("pam-native", Context.MODE_PRIVATE).edit().putString("auth.token", "secret").commit()
+        drainPushEvents()
+        LocalServer(response = "HTTP/1.1 204 No Content\r\nContent-Length: 0\r\n\r\n").use { server ->
+            val launch = PamNotificationButtons.openLaunch(context, inviteButton(server.port), inviteTarget())!!
+            assertTrue(launch.hasExtra(PamNotificationLaunch.SIGNATURE))
+            HostEvents.openedIntent(context, launch)
+            val request = server.request()
+            assertTrue(request.head.startsWith("POST /invites/7 HTTP/1.1"))
+            assertTrue(request.head.contains("Authorization: Bearer secret"))
+            assertEquals(WireValue.Integer(204), drainButton("accept")["statusCode"])
+        }
+        val opened = pushEvents().single { it["id"] == WireValue.Text("evt-launch") }
+        assertEquals(WireValue.Integer(2), opened["event"])
+        assertEquals(WireValue.Text("myapp://invites/7"), opened["deepLink"])
+    }
+
+    @Test
+    fun tamperedSignedOpenIsRejected() {
+        drainPushEvents()
+        LocalServer(response = "HTTP/1.1 204 No Content\r\nContent-Length: 0\r\n\r\n").use { server ->
+            val launch = PamNotificationButtons.openLaunch(context, inviteButton(server.port), inviteTarget())!!
+            launch.putExtra(
+                PamNotificationButtons.EXTRA_OPEN_ENDPOINT,
+                JSONObject().put("url", "http://127.0.0.1:${server.port}/other").toString(),
+            )
+            HostEvents.openedIntent(context, launch)
+            assertNull(server.requestOrNull(2_000))
+            assertFalse(launch.hasExtra(PamNotificationLaunch.ID))
+        }
+        assertTrue(pushEvents().none { it["id"] == WireValue.Text("evt-launch") })
+    }
+
+    private fun inviteButton(port: Int): JSONObject = JSONObject()
+        .put("id", "accept")
+        .put("label", "Accept")
+        .put("open", true)
+        .put("deepLink", "myapp://invites/7")
+        .put(
+            "endpoint",
+            JSONObject()
+                .put("url", "http://127.0.0.1:$port/invites/{invite_id}")
+                .put("headers", JSONObject().put("Authorization", "Bearer {storage:auth.token}")),
+        )
+
+    private fun inviteTarget() = PamNotificationButtons.Target(
+        eventId = "evt-launch",
+        title = "Invite",
+        body = "Ana invited you",
+        dataJson = """{"invite_id":"7"}""",
+        deepLink = "",
+        tag = null,
+        notificationId = 7_007,
+    )
+
+    /** Every queued push event (decoded); the queue is left empty. */
+    private fun pushEvents(): List<Map<String, WireValue>> {
+        val events = mutableListOf<Map<String, WireValue>>()
+        while (true) {
+            val got = AtomicReference<ByteArray?>(null)
+            PamPushNotifications.next(ModuleCompletion { _, payload -> got.set(payload) })
+            val payload = got.get()
+            if (payload == null) {
+                PamPushNotifications.prepareReload()
+                return events
+            }
+            events += WireMap.decode(payload)
+        }
+    }
+
+    private fun drainButton(action: String): Map<String, WireValue> {
+        val event = AtomicReference<Map<String, WireValue>>()
+        while (event.get() == null) {
+            val next = CountDownLatch(1)
+            PamNotificationActions.next { _, payload ->
+                val values = WireMap.decode(payload)
+                if ((values["action"] as? WireValue.Text)?.value == action) event.set(values)
+                next.countDown()
+            }
+            assertTrue(next.await(5, TimeUnit.SECONDS))
+        }
+        return event.get()
+    }
 
     private fun drainAction(key: String): Map<String, WireValue> {
         val event = AtomicReference<Map<String, WireValue>>()

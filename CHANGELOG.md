@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.1.15 - 2026-12-08
+
+### Security
+
+- Android: the extras that open the app from a notification are now signed
+  (HMAC-SHA256 with a random per-install key in private app storage) and
+  verified before any of them is read. Launch extras that did not come from
+  this plugin's own notifications are ignored. Updating is recommended for
+  every app that uses the plugin on Android.
+
+### Changed
+
+- Android: a notification posted by an earlier version opens the app without
+  reporting the `Opened` event or sending its open-button endpoint.
+
 ## 0.1.14 - 2026-11-25
 
 - Android: opt-in native FCM token registration through an application-defined
