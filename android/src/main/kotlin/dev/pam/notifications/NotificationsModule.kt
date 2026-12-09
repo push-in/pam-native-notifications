@@ -264,13 +264,18 @@ class NotificationReceiver : BroadcastReceiver() {
                 NotificationChannel(channelId, "Pam notifications", nativeImportance),
             )
         }
-        val launch = context.packageManager.getLaunchIntentForPackage(context.packageName)?.apply {
-            putExtra("pam.notification.opened", true)
-            putExtra("pam.notification.id", intent.getStringExtra("id").orEmpty())
-            putExtra("pam.notification.title", intent.getStringExtra("title").orEmpty())
-            putExtra("pam.notification.body", intent.getStringExtra("body").orEmpty())
-            putExtra("pam.notification.data", intent.getStringExtra("data").orEmpty())
-            putExtra("pam.notification.deepLink", intent.getStringExtra("deepLink").orEmpty())
+        val launch = context.packageManager.getLaunchIntentForPackage(context.packageName)?.let { launch ->
+            PamNotificationLaunch.attach(
+                context,
+                launch,
+                mapOf(
+                    PamNotificationLaunch.ID to intent.getStringExtra("id").orEmpty(),
+                    PamNotificationLaunch.TITLE to intent.getStringExtra("title").orEmpty(),
+                    PamNotificationLaunch.BODY to intent.getStringExtra("body").orEmpty(),
+                    PamNotificationLaunch.DATA to intent.getStringExtra("data").orEmpty(),
+                    PamNotificationLaunch.DEEP_LINK to intent.getStringExtra("deepLink").orEmpty(),
+                ),
+            )
         }
         val content = launch?.let {
             PendingIntent.getActivity(

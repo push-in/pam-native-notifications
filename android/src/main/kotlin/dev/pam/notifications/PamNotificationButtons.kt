@@ -99,26 +99,7 @@ internal object PamNotificationButtons {
     }
 
     private fun openIntent(context: Context, button: JSONObject, target: Target, index: Int): PendingIntent? {
-        val data = runCatching { JSONObject(target.dataJson) }.getOrDefault(JSONObject())
-        button.optJSONObject("data")?.let { extra -> extra.keys().forEach { key -> data.put(key, extra.optString(key)) } }
-        val launch = context.packageManager.getLaunchIntentForPackage(context.packageName) ?: return null
-        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            .putExtra("pam.notification.opened", true)
-            .putExtra("pam.notification.id", target.eventId)
-            .putExtra("pam.notification.title", target.title)
-            .putExtra("pam.notification.body", target.body)
-            .putExtra("pam.notification.data", data.toString())
-            .putExtra("pam.notification.deepLink", button.optString("deepLink").ifBlank { target.deepLink })
-        button.optJSONObject("endpoint")?.let { endpoint ->
-            launch.putExtra(EXTRA_OPEN_BUTTON, button.optString("id")).putExtra(EXTRA_OPEN_ENDPOINT, endpoint.toString())
-        }
-        if (button.optBoolean("dismiss", true)) {
-            if (target.conversation.isNotEmpty()) {
-                launch.putExtra(EXTRA_DISMISS_CONVERSATION, target.conversation)
-            } else {
-                launch.putExtra(EXTRA_DISMISS_TAG, target.tag.orEmpty()).putExtra(EXTRA_DISMISS_ID, target.notificationId)
-            }
-        }
+        val launch = openLaunch(context, button, target) ?: return null
         return PendingIntent.getActivity(
             context,
             requestCode(target, 32 + index),
@@ -127,9 +108,38 @@ internal object PamNotificationButtons {
         )
     }
 
+    /** The signed launch intent of an open button (see [PamNotificationLaunch]). */
+    internal fun openLaunch(context: Context, button: JSONObject, target: Target): Intent? {
+        val data = runCatching { JSONObject(target.dataJson) }.getOrDefault(JSONObject())
+        button.optJSONObject("data")?.let { extra -> extra.keys().forEach { key -> data.put(key, extra.optString(key)) } }
+        val launch = context.packageManager.getLaunchIntentForPackage(context.packageName) ?: return null
+        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        val extras = mutableMapOf<String, Any>(
+            PamNotificationLaunch.ID to target.eventId,
+            PamNotificationLaunch.TITLE to target.title,
+            PamNotificationLaunch.BODY to target.body,
+            PamNotificationLaunch.DATA to data.toString(),
+            PamNotificationLaunch.DEEP_LINK to button.optString("deepLink").ifBlank { target.deepLink },
+        )
+        button.optJSONObject("endpoint")?.let { endpoint ->
+            extras[EXTRA_OPEN_BUTTON] = button.optString("id")
+            extras[EXTRA_OPEN_ENDPOINT] = endpoint.toString()
+        }
+        if (button.optBoolean("dismiss", true)) {
+            if (target.conversation.isNotEmpty()) {
+                extras[EXTRA_DISMISS_CONVERSATION] = target.conversation
+            } else {
+                extras[EXTRA_DISMISS_TAG] = target.tag.orEmpty()
+                extras[EXTRA_DISMISS_ID] = target.notificationId
+            }
+        }
+        return PamNotificationLaunch.attach(context, launch, extras)
+    }
+
     /**
      * The app received an open-button tap: remove its notification and send
-     * the button's endpoint natively (reported as a Button action).
+     * the button's endpoint natively (reported as a Button action). Only
+     * called for an intent [PamNotificationLaunch.opened] verified.
      */
     fun handleOpen(context: Context, intent: Intent) {
         val conversation = intent.getStringExtra(EXTRA_DISMISS_CONVERSATION).orEmpty()
@@ -142,8 +152,8 @@ internal object PamNotificationButtons {
         if (endpoint != null) {
             val app = context.applicationContext
             val id = intent.getStringExtra(EXTRA_OPEN_BUTTON).orEmpty()
-            val data = intent.getStringExtra("pam.notification.data").orEmpty().ifEmpty { "{}" }
-            val deepLink = intent.getStringExtra("pam.notification.deepLink").orEmpty()
+            val data = intent.getStringExtra(PamNotificationLaunch.DATA).orEmpty().ifEmpty { "{}" }
+            val deepLink = intent.getStringExtra(PamNotificationLaunch.DEEP_LINK).orEmpty()
             kotlin.concurrent.thread(name = "pam-notification-open-button") {
                 PamNotificationActions.handleButton(app, id, endpoint, data, deepLink, "", 0, dismiss = false)
             }

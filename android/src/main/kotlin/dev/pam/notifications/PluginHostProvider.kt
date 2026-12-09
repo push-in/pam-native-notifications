@@ -16,33 +16,35 @@ class PluginHostProvider : ContentProvider() {
         HostEvents.register(object : HostEventListener {
             // Runs on the main thread right before PHP boots (PamActivity):
             // a tap that cold-starts the runtime is exported for
-            // PushNotifications::takeLaunchNotification().
+            // PushNotifications::takeLaunchNotification(). PamActivity is
+            // exported (launcher, deep links), so only extras signed by this
+            // plugin's own notifications are read; any others are dropped.
             override fun initialIntent(context: android.content.Context, intent: android.content.Intent?) {
-                if (intent?.getBooleanExtra("pam.notification.opened", false) != true) {
+                if (intent == null || !PamNotificationLaunch.opened(context, intent)) {
                     PamPushNotifications.clearLaunch()
                     return
                 }
                 PamNotificationButtons.handleOpen(context, intent)
                 PamPushNotifications.captureLaunch(
-                    intent.getStringExtra("pam.notification.id").orEmpty(),
-                    intent.getStringExtra("pam.notification.title").orEmpty(),
-                    intent.getStringExtra("pam.notification.body").orEmpty(),
-                    intent.getStringExtra("pam.notification.data").orEmpty().ifEmpty { "{}" },
-                    intent.getStringExtra("pam.notification.deepLink").orEmpty(),
+                    intent.getStringExtra(PamNotificationLaunch.ID).orEmpty(),
+                    intent.getStringExtra(PamNotificationLaunch.TITLE).orEmpty(),
+                    intent.getStringExtra(PamNotificationLaunch.BODY).orEmpty(),
+                    intent.getStringExtra(PamNotificationLaunch.DATA).orEmpty().ifEmpty { "{}" },
+                    intent.getStringExtra(PamNotificationLaunch.DEEP_LINK).orEmpty(),
                 )
-                intent.removeExtra("pam.notification.opened")
+                intent.removeExtra(PamNotificationLaunch.OPENED)
             }
             override fun openedIntent(context: android.content.Context, intent: android.content.Intent?) {
-                if (intent?.getBooleanExtra("pam.notification.opened", false) != true) return
+                if (intent == null || !PamNotificationLaunch.opened(context, intent)) return
                 PamNotificationButtons.handleOpen(context, intent)
                 PamPushNotifications.reportOpened(
-                    intent.getStringExtra("pam.notification.id").orEmpty(),
-                    intent.getStringExtra("pam.notification.title").orEmpty(),
-                    intent.getStringExtra("pam.notification.body").orEmpty(),
-                    intent.getStringExtra("pam.notification.data").orEmpty().ifEmpty { "{}" },
-                    intent.getStringExtra("pam.notification.deepLink").orEmpty(),
+                    intent.getStringExtra(PamNotificationLaunch.ID).orEmpty(),
+                    intent.getStringExtra(PamNotificationLaunch.TITLE).orEmpty(),
+                    intent.getStringExtra(PamNotificationLaunch.BODY).orEmpty(),
+                    intent.getStringExtra(PamNotificationLaunch.DATA).orEmpty().ifEmpty { "{}" },
+                    intent.getStringExtra(PamNotificationLaunch.DEEP_LINK).orEmpty(),
                 )
-                intent.removeExtra("pam.notification.opened")
+                intent.removeExtra(PamNotificationLaunch.OPENED)
             }
             override fun foreground(active: Boolean) {
                 PamActiveRoute.setForeground(active)

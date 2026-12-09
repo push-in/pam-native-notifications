@@ -251,14 +251,19 @@ public object PamConversationNotifications {
             data = runCatching { JSONObject(spec.dataJson).put(draftField, failure.optString("failedText")).toString() }
                 .getOrDefault(spec.dataJson)
         }
-        return context.packageManager.getLaunchIntentForPackage(context.packageName)?.apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            putExtra("pam.notification.opened", true)
-            putExtra("pam.notification.id", spec.key)
-            putExtra("pam.notification.title", spec.title.ifBlank { spec.messages.lastOrNull()?.sender?.name.orEmpty() })
-            putExtra("pam.notification.body", spec.messages.lastOrNull()?.text.orEmpty())
-            putExtra("pam.notification.data", data)
-            putExtra("pam.notification.deepLink", spec.deepLink)
+        return context.packageManager.getLaunchIntentForPackage(context.packageName)?.let { launch ->
+            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            PamNotificationLaunch.attach(
+                context,
+                launch,
+                mapOf(
+                    PamNotificationLaunch.ID to spec.key,
+                    PamNotificationLaunch.TITLE to spec.title.ifBlank { spec.messages.lastOrNull()?.sender?.name.orEmpty() },
+                    PamNotificationLaunch.BODY to spec.messages.lastOrNull()?.text.orEmpty(),
+                    PamNotificationLaunch.DATA to data,
+                    PamNotificationLaunch.DEEP_LINK to spec.deepLink,
+                ),
+            )
         }
     }
 
