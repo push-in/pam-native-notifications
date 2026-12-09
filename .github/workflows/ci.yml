@@ -144,3 +144,125 @@ jobs:
           print('\n'.join(rows) or '| (no results) | 0 | 0 | 0 | 0 |')
           print(f"| **Total** | {' | '.join(map(str, total))} |")
           PY
+
+  lint:
+    name: Android lint (report)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: '8.5'
+          tools: composer:v2
+          coverage: none
+      # The plugin compiles against the core's plugin-api module, so test it
+      # with the same pushinbr/pam-native release that `composer require` picks.
+      - name: Resolve the PAM Native core
+        id: core
+        run: |
+          set -euo pipefail
+          composer update --no-install --no-plugins --no-scripts --no-interaction --no-progress
+          version=$(jq -r '.packages[] | select(.name == "pushinbr/pam-native") | .version' composer.lock)
+          ref=$(jq -r '.packages[] | select(.name == "pushinbr/pam-native") | .source.reference' composer.lock)
+          if [ -z "$ref" ] || [ "$ref" = null ]; then
+            echo "::error::pushinbr/pam-native is missing from the resolved lock"
+            exit 1
+          fi
+          echo "Testing against pushinbr/pam-native ${version} (${ref})"
+          echo "ref=${ref}" >>"$GITHUB_OUTPUT"
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          repository: push-in/pam-native
+          ref: ${{ steps.core.outputs.ref }}
+          path: .pam-native-core
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+      - name: Install the Android platform
+        run: sdkmanager "platforms;android-36"
+      # repo.maven.apache.org answers GitHub runners 429 for minutes at a time.
+      # Google's public mirror serves the same artifacts (same checksums); this
+      # is the init script push-in/pam-native uses in its own CI.
+      - name: Route Maven Central through Google's mirror
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.gradle/init.d"
+          cat >"$HOME/.gradle/init.d/maven-central-mirror.gradle" <<'GRADLE'
+          def mirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
+          def central = { repo ->
+              repo instanceof MavenArtifactRepository &&
+                  repo.url.toString().replaceAll('/+$', '') == 'https://repo.maven.apache.org/maven2'
+          }
+          def redirect = { repositories ->
+              repositories.configureEach { repo -> if (central(repo)) repo.url = mirror }
+          }
+          beforeSettings { settings ->
+              redirect(settings.buildscript.repositories)
+              redirect(settings.pluginManagement.repositories)
+              redirect(settings.dependencyResolutionManagement.repositories)
+          }
+          allprojects {
+              redirect(buildscript.repositories)
+              redirect(repositories)
+          }
+          GRADLE
+      # Report-only until main is lint-clean: the build file aborts on any
+      # warning, and a failing check would block every pull request. The step
+      # summary lists each issue so a pull request can be compared with main.
+      - name: Run Android lint
+        id: lint
+        run: |
+          set -uo pipefail
+          for attempt in 1 2 3; do
+            .pam-native-core/android/gradlew -p android --no-daemon --console=plain \
+              -PpamNativeAndroid="$GITHUB_WORKSPACE/.pam-native-core/android" \
+              lintDebug 2>&1 | tee gradle.log
+            status=${PIPESTATUS[0]}
+            if [ "$status" -eq 0 ] || [ "$attempt" -eq 3 ] || ! grep -Eq 'status code (429|5[0-9][0-9]) from server|Too Many Requests|Read timed out|Connect timed out' gradle.log; then
+              break
+            fi
+            echo "Transient repository error; retrying in $((attempt * 30)) seconds"
+            sleep $((attempt * 30))
+          done
+          echo "status=${status}" >>"$GITHUB_OUTPUT"
+      - name: Upload lint report
+        if: always()
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        with:
+          name: android-lint-report
+          path: android/build/reports/lint-results-debug.*
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Summarize lint issues
+        if: always()
+        env:
+          LINT_STATUS: ${{ steps.lint.outputs.status }}
+        run: |
+          python3 - <<'PY' >>"$GITHUB_STEP_SUMMARY"
+          import glob, os, xml.etree.ElementTree as ET
+          print('### Android lint\n')
+          print(f"`lintDebug` exit status: {os.environ.get('LINT_STATUS') or 'not run'}\n")
+          reports = glob.glob('android/build/reports/lint-results-debug.xml')
+          if not reports:
+              print('No lint XML report was written.')
+              raise SystemExit
+          issues = ET.parse(reports[0]).getroot().findall('issue')
+          print(f'{len(issues)} issue(s)\n')
+          if issues:
+              print('| Severity | Id | Location | Message |\n|---|---|---|---|')
+              for issue in issues:
+                  where = issue.find('location')
+                  place = ''
+                  if where is not None:
+                      place = os.path.relpath(where.get('file', ''), os.getcwd())
+                      if where.get('line'):
+                          place += f":{where.get('line')}"
+                  message = issue.get('message', '').replace('|', '\\|')
+                  print(f"| {issue.get('severity')} | `{issue.get('id')}` | `{place}` | {message} |")
+          PY
