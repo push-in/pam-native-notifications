@@ -146,7 +146,7 @@ jobs:
           PY
 
   lint:
-    name: Android lint (report)
+    name: Android lint
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -212,9 +212,8 @@ jobs:
               redirect(repositories)
           }
           GRADLE
-      # Report-only until main is lint-clean: the build file aborts on any
-      # warning, and a failing check would block every pull request. The step
-      # summary lists each issue so a pull request can be compared with main.
+      # The build file aborts on any warning (abortOnError, warningsAsErrors),
+      # so a new lint issue fails the job; the summary below lists each one.
       - name: Run Android lint
         id: lint
         run: |
@@ -231,6 +230,7 @@ jobs:
             sleep $((attempt * 30))
           done
           echo "status=${status}" >>"$GITHUB_OUTPUT"
+          exit "$status"
       - name: Upload lint report
         if: always()
         uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
