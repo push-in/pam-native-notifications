@@ -34,7 +34,8 @@
             "UIKit",
             "Security"
         ],
-        "usageDescriptions": {}
+        "usageDescriptions": {},
+        "entitlements": "ios/PamNativeNotifications.entitlements"
     },
     "idl": "pam-native.idl.json",
     "modules": [

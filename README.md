@@ -189,7 +189,16 @@ push rendered with the app closed writes nothing to disk. Call
 | Platform | Declared by the plugin |
 | --- | --- |
 | Android | `android.permission.POST_NOTIFICATIONS` |
-| iOS | No usage description; notification authorization is requested at runtime |
+| iOS | `aps-environment` entitlement (Push Notifications capability); no usage description, notification authorization is requested at runtime |
+
+iOS refuses to register for remote notifications, and `PushNotifications::register()`
+never gets an APNs token, unless the app is signed with `aps-environment`. The plugin
+declares it, with or without Firebase, and PAM Native sets it to `development` in Debug
+builds and `production` in Release builds. The generated Xcode project signs
+automatically (`pam mobile ios:package` passes `-allowProvisioningUpdates`), so Xcode
+enables Push Notifications on the App ID by itself. If you sign manually, enable Push
+Notifications on the App ID and regenerate the provisioning profiles; this applies even
+to apps that only schedule local notifications.
 
 Ask at runtime with `Notifications::requestPermission()` before scheduling or showing notifications.
 Below Android 13 there is no prompt: the callback reports whether the app's notifications are switched on (`false` when the user turned them off; only the system Settings can turn them back on).
@@ -252,6 +261,20 @@ and leaves durable retry state; worker threads expire when idle.
 - `Contracts\PushRendering`: Android rules that render Firebase data-only pushes natively while PHP is suspended or not running, with reply and mark-as-read endpoints and route-based suppression
 - `Contracts\NotificationCredentials`: per-account tokens for action endpoints, sealed with an Android Keystore AES-GCM key or kept in the iOS Keychain (this device only, after first unlock)
 - Background push rendering is bounded to one worker and 64 queued messages; idle workers are released
+
+<a id="upgrading"></a>
+## Upgrading
+
+### To 0.2.0
+
+The plugin now adds the `aps-environment` entitlement to the iOS app (see
+[Permissions and requirements](#requirements)). Before 0.2.0, an app without a
+`GoogleService-Info.plist` was signed without it, and APNs registration failed.
+With automatic signing nothing changes for you. With manual signing, enable Push
+Notifications on the App ID and download new provisioning profiles before the next
+release build; otherwise the export fails with a profile that "doesn't include the
+aps-environment entitlement". `pam mobile audit` now reports the plugin under
+`ios.application-entitlements`; this is the only key it grants.
 
 <a id="core-extraction"></a>
 ## <picture><img src=".github/assets/icons/layers.svg" width="22" height="22" alt=""></picture> Core extraction (1.46)
