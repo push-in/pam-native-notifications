@@ -117,10 +117,30 @@ jobs:
             echo "Transient repository error; retrying in $((attempt * 30)) seconds"
             sleep $((attempt * 30))
           done
-      - name: Upload test reports
-        if: failure()
+      # Kept on success too: the JUnit XML is the evidence of which tests ran.
+      - name: Upload test results
+        if: always()
         uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
         with:
-          name: android-unit-test-reports
-          path: android/build/reports/tests/
-          retention-days: 7
+          name: android-unit-test-results
+          path: |
+            android/build/test-results/testDebugUnitTest/
+            android/build/reports/tests/
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Summarize test results
+        if: always()
+        run: |
+          python3 - <<'PY' >>"$GITHUB_STEP_SUMMARY"
+          import glob, xml.etree.ElementTree as ET
+          rows, total = [], [0, 0, 0, 0]
+          for path in sorted(glob.glob('android/build/test-results/testDebugUnitTest/*.xml')):
+              suite = ET.parse(path).getroot()
+              counts = [int(suite.get(k, 0)) for k in ('tests', 'failures', 'errors', 'skipped')]
+              total = [a + b for a, b in zip(total, counts)]
+              rows.append(f"| `{suite.get('name')}` | {' | '.join(map(str, counts))} |")
+          print('### Android unit tests\n')
+          print('| Suite | Tests | Failures | Errors | Skipped |\n|---|---|---|---|---|')
+          print('\n'.join(rows) or '| (no results) | 0 | 0 | 0 | 0 |')
+          print(f"| **Total** | {' | '.join(map(str, total))} |")
+          PY
