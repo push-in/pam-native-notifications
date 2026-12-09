@@ -75,11 +75,48 @@ jobs:
       - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
       - name: Install the Android platform
         run: sdkmanager "platforms;android-36"
+      # repo.maven.apache.org answers GitHub runners 429 for minutes at a time.
+      # Google's public mirror serves the same artifacts (same checksums); this
+      # is the init script push-in/pam-native uses in its own CI.
+      - name: Route Maven Central through Google's mirror
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.gradle/init.d"
+          cat >"$HOME/.gradle/init.d/maven-central-mirror.gradle" <<'GRADLE'
+          def mirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
+          def central = { repo ->
+              repo instanceof MavenArtifactRepository &&
+                  repo.url.toString().replaceAll('/+$', '') == 'https://repo.maven.apache.org/maven2'
+          }
+          def redirect = { repositories ->
+              repositories.configureEach { repo -> if (central(repo)) repo.url = mirror }
+          }
+          beforeSettings { settings ->
+              redirect(settings.buildscript.repositories)
+              redirect(settings.pluginManagement.repositories)
+              redirect(settings.dependencyResolutionManagement.repositories)
+          }
+          allprojects {
+              redirect(buildscript.repositories)
+              redirect(repositories)
+          }
+          GRADLE
       - name: Run JVM unit tests
-        run: >-
-          .pam-native-core/android/gradlew -p android --no-daemon --console=plain
-          -PpamNativeAndroid="$GITHUB_WORKSPACE/.pam-native-core/android"
-          testDebugUnitTest
+        run: |
+          set -uo pipefail
+          # Retry only transient repository errors, never test or build failures.
+          for attempt in 1 2 3; do
+            .pam-native-core/android/gradlew -p android --no-daemon --console=plain \
+              -PpamNativeAndroid="$GITHUB_WORKSPACE/.pam-native-core/android" \
+              testDebugUnitTest 2>&1 | tee gradle.log
+            status=${PIPESTATUS[0]}
+            [ "$status" -eq 0 ] && exit 0
+            if [ "$attempt" -eq 3 ] || ! grep -Eq 'status code (429|5[0-9][0-9]) from server|Too Many Requests|Read timed out|Connect timed out' gradle.log; then
+              exit "$status"
+            fi
+            echo "Transient repository error; retrying in $((attempt * 30)) seconds"
+            sleep $((attempt * 30))
+          done
       - name: Upload test reports
         if: failure()
         uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
