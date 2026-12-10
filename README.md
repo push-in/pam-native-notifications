@@ -188,7 +188,9 @@ push rendered with the app closed writes nothing to disk. Call
 
 | Platform | Declared by the plugin |
 | --- | --- |
-| Android | `android.permission.POST_NOTIFICATIONS` |
+| Android | `android.permission.POST_NOTIFICATIONS`: show notifications (runtime prompt on Android 13+) |
+| Android | `android.permission.RECEIVE_BOOT_COMPLETED`: arm the pending `Notifications::schedule()` alarms again after a restart, and resume the push-token registration job |
+| Android | `android.permission.INTERNET`, `android.permission.ACCESS_NETWORK_STATE`: Firebase push and the native push-token and action endpoints |
 | iOS | `aps-environment` entitlement (Push Notifications capability); no usage description, notification authorization is requested at runtime |
 
 iOS refuses to register for remote notifications, and `PushNotifications::register()`
@@ -201,6 +203,28 @@ Notifications on the App ID and regenerate the provisioning profiles; this appli
 to apps that only schedule local notifications.
 
 Ask at runtime with `Notifications::requestPermission()` before scheduling or showing notifications.
+The Android permissions other than `POST_NOTIFICATIONS` are install-time permissions: there is
+no prompt, but the Play Console may ask you to justify them, with the reasons above.
+
+<a id="scheduled-restarts"></a>
+### Scheduled notifications and restarts
+
+iOS keeps pending local notifications across restarts by itself. Android drops every alarm
+of an app when the device restarts and when the user force-stops the app, so on Android the
+plugin records each pending `Notifications::schedule()` (id, time, title, body, importance,
+data and deep link) in a private preferences file of the app. The record is deleted when the
+notification fires or with `Notifications::cancel()`.
+
+- **After a restart**, notifications still in the future fire at their time. One that came
+  due while the device was off is shown once, right after the restart, and a tap on it
+  reaches PHP with `PushMessage::$missed === true` (always `false` on iOS and for
+  notifications shown on time).
+- **After a force stop**, the future ones are armed again the next time the app opens.
+  One that came due while the app was stopped is shown after the next restart, as missed.
+- **After an app update**, the future ones are armed again without opening the app.
+
+The record is plain app-private storage, like the alarm itself: do not put secrets in the
+title, body or `data` of a scheduled notification.
 Below Android 13 there is no prompt: the callback reports whether the app's notifications are switched on (`false` when the user turned them off; only the system Settings can turn them back on).
 
 ### Register refreshed FCM tokens while PHP is stopped
@@ -254,7 +278,7 @@ and leaves durable retry state; worker threads expire when idle.
 <a id="capabilities"></a>
 ## <picture><img src=".github/assets/icons/bell.svg" width="22" height="22" alt=""></picture> Capabilities
 
-- `Notifications::schedule()` / `cancel()`: local notifications with importance, data and deep links (id up to 128 bytes, data up to 256 KiB)
+- `Notifications::schedule()` / `cancel()`: local notifications with importance, data and deep links (id up to 128 bytes, data up to 256 KiB); pending ones survive a device restart on Android too (see [Scheduled notifications and restarts](#scheduled-restarts))
 - `Notifications::conversation()`: MessagingStyle conversation notifications with sender avatars, inline reply and mark-as-read; `cancelGroup()` forgets the history
 - `PushNotifications::register()` / `unregister()` / `listen()` / `listenAndRoute()`: FCM and APNs tokens (`PushProvider::Fcm`, `Apns`) and `Received` / `Opened` push events
 - `PushNotifications::takeLaunchNotification()`: the tap that cold-started the app, read synchronously once per process and never redelivered by `listen()`

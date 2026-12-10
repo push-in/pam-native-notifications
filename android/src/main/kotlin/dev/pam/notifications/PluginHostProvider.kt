@@ -31,6 +31,7 @@ class PluginHostProvider : ContentProvider() {
                     intent.getStringExtra(PamNotificationLaunch.BODY).orEmpty(),
                     intent.getStringExtra(PamNotificationLaunch.DATA).orEmpty().ifEmpty { "{}" },
                     intent.getStringExtra(PamNotificationLaunch.DEEP_LINK).orEmpty(),
+                    intent.getBooleanExtra(PamNotificationLaunch.MISSED, false),
                 )
                 intent.removeExtra(PamNotificationLaunch.OPENED)
             }
@@ -43,6 +44,7 @@ class PluginHostProvider : ContentProvider() {
                     intent.getStringExtra(PamNotificationLaunch.BODY).orEmpty(),
                     intent.getStringExtra(PamNotificationLaunch.DATA).orEmpty().ifEmpty { "{}" },
                     intent.getStringExtra(PamNotificationLaunch.DEEP_LINK).orEmpty(),
+                    intent.getBooleanExtra(PamNotificationLaunch.MISSED, false),
                 )
                 intent.removeExtra(PamNotificationLaunch.OPENED)
             }

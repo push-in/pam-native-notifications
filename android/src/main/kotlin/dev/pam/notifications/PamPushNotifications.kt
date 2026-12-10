@@ -92,7 +92,12 @@ public object PamPushNotifications {
         dataJson: String = "{}",
         deepLink: String = "",
     ) {
-        report(2, id, title, body, dataJson, deepLink)
+        reportOpened(id, title, body, dataJson, deepLink, missed = false)
+    }
+
+    /** [missed]: a scheduled notification shown late because the device was off. */
+    internal fun reportOpened(id: String, title: String, body: String, dataJson: String, deepLink: String, missed: Boolean) {
+        deliver(encode(2, id, title, body, dataJson, deepLink, rendered = false, launch = "", missed = missed))
     }
 
     /**
@@ -110,8 +115,12 @@ public object PamPushNotifications {
         dataJson: String = "{}",
         deepLink: String = "",
     ) {
+        captureLaunch(id, title, body, dataJson, deepLink, missed = false)
+    }
+
+    internal fun captureLaunch(id: String, title: String, body: String, dataJson: String, deepLink: String, missed: Boolean) {
         val token = java.util.UUID.randomUUID().toString()
-        val payload = encode(2, id, title, body, dataJson, deepLink, rendered = false, launch = token)
+        val payload = encode(2, id, title, body, dataJson, deepLink, rendered = false, launch = token, missed = missed)
         synchronized(lock) {
             launchToken = token
             launchPayload = payload
@@ -198,6 +207,7 @@ public object PamPushNotifications {
         deepLink: String,
         rendered: Boolean,
         launch: String,
+        missed: Boolean = false,
     ): ByteArray {
         val values = mutableMapOf<String, WireValue>(
             "event" to WireValue.Integer(event.toLong()),
@@ -212,6 +222,7 @@ public object PamPushNotifications {
             "rendered" to WireValue.Flag(rendered),
         )
         if (launch.isNotEmpty()) values["launch"] = WireValue.Text(launch)
+        if (missed) values["missed"] = WireValue.Flag(true)
         return WireMap.encode(values)
     }
 

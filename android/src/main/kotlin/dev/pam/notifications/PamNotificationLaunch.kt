@@ -31,6 +31,8 @@ internal object PamNotificationLaunch {
     const val BODY = "pam.notification.body"
     const val DATA = "pam.notification.data"
     const val DEEP_LINK = "pam.notification.deepLink"
+    /** Present (true) only on a scheduled notification shown late because the device was off. */
+    const val MISSED = "pam.notification.missed"
     const val SIGNATURE = "pam.notification.signature"
     private const val PREFIX = "pam.notification."
     private const val KEY_BYTES = 32
@@ -47,6 +49,7 @@ internal object PamNotificationLaunch {
         BODY to Type.TEXT,
         DATA to Type.TEXT,
         DEEP_LINK to Type.TEXT,
+        MISSED to Type.FLAG,
         PamNotificationButtons.EXTRA_OPEN_BUTTON to Type.TEXT,
         PamNotificationButtons.EXTRA_OPEN_ENDPOINT to Type.TEXT,
         PamNotificationButtons.EXTRA_DISMISS_CONVERSATION to Type.TEXT,
