@@ -16,6 +16,11 @@ final readonly class PushMessage
         public ?string $deepLink,
         /** True when a PushRendering rule already displayed this push natively. */
         public bool $rendered = false,
+        /**
+         * True when a notification scheduled with Notifications::schedule() came due while
+         * the Android device was off and was shown once after it restarted (never on iOS).
+         */
+        public bool $missed = false,
     ) {
     }
 }

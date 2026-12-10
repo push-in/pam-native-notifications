@@ -259,6 +259,7 @@ final class PushNotifications
             data: is_array($data) ? $data : [],
             deepLink: ($values['deepLink'] ?? '') !== '' ? (string) $values['deepLink'] : null,
             rendered: (bool) ($values['rendered'] ?? false),
+            missed: (bool) ($values['missed'] ?? false),
         );
     }
 }

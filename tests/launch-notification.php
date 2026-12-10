@@ -55,7 +55,8 @@ $assert(
         && $launch->body === 'Chegou?'
         && $launch->data === ['chat_id' => '42', 'type' => 'message']
         && $launch->deepLink === 'zechat://chat/42'
-        && !$launch->rendered,
+        && !$launch->rendered
+        && !$launch->missed,
     'The launch notification must be decoded synchronously as an Opened PushMessage.',
 );
 $consume = $launchCall();
@@ -130,6 +131,16 @@ foreach ([
         'A malformed launch export must be ignored.',
     );
 }
+
+// A scheduled notification shown after a restart, past its time (Android): `missed`.
+PushNotifications::resetRuntime();
+$exportLaunch(base64_encode($launchWire('launch-f', ['missed' => true])));
+TestDiagnostics::$moduleCall = null;
+$late = PushNotifications::takeLaunchNotification();
+$assert(
+    $late instanceof PushMessage && $late->missed && $late->id === 'chat-42',
+    'A notification shown late after a restart must reach PHP with missed = true.',
+);
 
 $exportLaunch(null);
 PushNotifications::resetRuntime();
