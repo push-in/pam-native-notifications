@@ -44,6 +44,14 @@ await() { # seconds, command...
     local deadline=$(( $(date +%s) + $1 )); shift
     until "$@"; do [ "$(date +%s)" -lt "$deadline" ] || return 1; sleep 2; done
 }
+# Diagnostics: the package's stopped state and the receivers the system resolves for
+# BOOT_COMPLETED, kept next to the scenario log (a stopped package gets no BOOT_COMPLETED).
+package_state() { # label
+    adb shell dumpsys package "$PKG" | tr -d '\r' >"$OUT/package-$1.txt" || true
+    adb shell cmd package query-receivers --brief -a android.intent.action.BOOT_COMPLETED "$PKG" \
+        | tr -d '\r' >"$OUT/boot-receivers-$1.txt" 2>&1 || true
+    log "package $1: $(grep -m1 -oE 'stopped=(true|false)' "$OUT/package-$1.txt" || echo 'stopped=?'), BOOT_COMPLETED receivers: $(grep -c ScheduledNotificationsRestoreReceiver "$OUT/boot-receivers-$1.txt" || true)"
+}
 reboot_device() {
     adb reboot
     adb wait-for-device
@@ -66,7 +74,9 @@ grep -q '^OK (1 test)' "$OUT/arm.txt" || { cat "$OUT/arm.txt"; log "FAIL the arm
 records >"$OUT/records-armed.xml"
 check "overdue and future are recorded before the restart" sh -c "grep -qF 'name=\"qa-reboot-overdue\"' '$OUT/records-armed.xml' && grep -qF 'name=\"qa-reboot-future\"' '$OUT/records-armed.xml'"
 # Out of the stopped state (as a real app the user opened), so BOOT_COMPLETED reaches it.
-adb shell am start -W -n "$PKG/dev.pam.notifications.HarnessLauncherActivity" >/dev/null
+adb shell am start -W -n "$PKG/dev.pam.notifications.HarnessLauncherActivity" | tr -d '\r' >"$OUT/start.txt" || true
+check "the app was opened once (am start)" grep -q '^Status: ok' "$OUT/start.txt"
+package_state before
 adb shell input keyevent KEYCODE_HOME
 [ "$(device_ms)" -lt $((overdue_at - 3000)) ] || inconclusive "arming took longer than ${OVERDUE_SECONDS} s"
 
@@ -78,7 +88,28 @@ booted=$(device_ms)
 [ "$booted" -lt $((future_at - 60000)) ] || inconclusive "boot took too long for the future one (raise FUTURE_SECONDS)"
 log "booted; future due in $(( (future_at - booted) / 1000 )) s"
 
-check "overdue is shown after the restart, without opening the app" await 120 posted "$OVERDUE_ID"
+package_state booted
+adb logcat -d >"$OUT/logcat-boot1-early.txt" || true
+if ! await 120 posted "$OVERDUE_ID"; then
+    log "FAIL overdue is shown after the restart, without opening the app"
+    failures=$((failures + 1))
+    # Control, not counted: is the receiver itself able to restore when the broadcast
+    # reaches it? Only root may send BOOT_COMPLETED (emulator images without Play allow it).
+    if adb root >/dev/null 2>&1 && adb wait-for-device && sleep 3 \
+        && adb shell am broadcast -a android.intent.action.BOOT_COMPLETED \
+            -n "$PKG/dev.pam.notifications.ScheduledNotificationsRestoreReceiver" | tr -d '\r' >"$OUT/control-broadcast.txt"; then
+        if await 30 posted "$OVERDUE_ID"; then
+            log "CONTROL a root BOOT_COMPLETED sent straight to the receiver shows overdue: the receiver works, the system did not deliver the boot broadcast"
+        else
+            log "CONTROL a root BOOT_COMPLETED sent straight to the receiver does NOT show overdue: the receiver/restore is broken"
+        fi
+        records >"$OUT/records-control.xml"
+    else
+        log "CONTROL not run (adb root unavailable)"
+    fi
+else
+    log "PASS overdue is shown after the restart, without opening the app"
+fi
 check "overdue's record is gone" not_recorded qa-reboot-overdue
 check "future is still recorded" recorded qa-reboot-future
 check "future is not shown before its time" not_posted "$FUTURE_ID"
