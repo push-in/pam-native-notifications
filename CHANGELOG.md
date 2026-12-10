@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.1 - 2026-12-10
+
+### Fixed
+
+- Tests: the iOS entitlement test no longer fails with the lowest supported core
+  (PAM Native 1.54.x, which has no PHP CLI). It is skipped there with a message and
+  still runs against 1.55.0 and later. No change to the shipped plugin.
+
 ## 0.2.0 - 2026-12-09
 
 ### Fixed

@@ -10,11 +10,18 @@ use Pam\Native\Cli\Json\JsonObject;
 use Pam\Native\Cli\Project\AppleHost;
 use Pam\Native\Cli\Project\Project;
 
-$core = dirname(__DIR__).'/vendor/pushinbr/pam-native';
-require $core.'/packages/native/cli/bootstrap.php';
-
 $descriptor = json_decode((string) file_get_contents(dirname(__DIR__).'/pam-native.plugin.json'), true, flags: JSON_THROW_ON_ERROR);
 $assert(($descriptor['ios']['entitlements'] ?? null) === 'ios/PamNativeNotifications.entitlements', 'the plugin declares iOS entitlements');
+
+$core = dirname(__DIR__).'/vendor/pushinbr/pam-native';
+if (!is_file($core.'/packages/native/cli/bootstrap.php')) {
+    // The PHP CLI ships from PAM Native 1.55.0. Older cores (the lowest graph, ^1.54.16)
+    // merge plugin entitlements in the Rust CLI, which PAM Native tests itself.
+    echo "ios-entitlements: skipped, the installed PAM Native core has no PHP CLI (needs 1.55.0+)\n";
+
+    return;
+}
+require $core.'/packages/native/cli/bootstrap.php';
 
 $app = sys_get_temp_dir().'/pam-notifications-entitlements-'.getmypid().'-'.hrtime(true);
 mkdir($app.'/vendor/composer', 0700, true);
