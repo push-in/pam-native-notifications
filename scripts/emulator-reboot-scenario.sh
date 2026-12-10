@@ -1,0 +1,112 @@
+#!/usr/bin/env bash
+# Notifications::schedule() across a REAL device restart (adb reboot), on an emulator or a
+# device with adb. Needs the instrumentation APK (gradlew -p android assembleDebugAndroidTest).
+#
+#   1. ScheduledNotificationsRebootTest (-e pamRebootPhase arm) records three schedules:
+#      "overdue" (due while the device restarts), "future" (due minutes after it is back)
+#      and "cancelled" (cancelled before the restart).
+#   2. adb reboot. Without the app being opened:
+#      - overdue is shown once, right after BOOT_COMPLETED, and its record is gone;
+#      - future is recorded, not shown before its time, then shown by its re-armed alarm;
+#      - cancelled is never shown and has no record.
+#   3. adb reboot again: nothing comes back, no record is left.
+#
+# Everything after the first step is read from the shell (dumpsys notification, the
+# records file through run-as), so no instrumentation restarts or force-stops the app.
+set -euo pipefail
+
+PKG=dev.pam.notifications.test
+APK=${APK:-android/build/outputs/apk/androidTest/debug/pam-native-notifications-android-debug-androidTest.apk}
+OVERDUE_SECONDS=${OVERDUE_SECONDS:-15}
+FUTURE_SECONDS=${FUTURE_SECONDS:-240}
+# String.hashCode() of the ids in ScheduledNotificationsRebootTest: the notification ids.
+OVERDUE_ID=718621653
+FUTURE_ID=-650596370
+CANCELLED_ID=344806214
+OUT=${OUT:-android/build/reports/reboot-scenario}
+mkdir -p "$OUT"
+
+failures=0
+log() { printf '%s %s\n' "$(date -u +%H:%M:%S)" "$*" | tee -a "$OUT/scenario.log"; }
+check() { # description, command...
+    local what=$1; shift
+    if "$@"; then log "PASS $what"; else log "FAIL $what"; failures=$((failures + 1)); fi
+}
+inconclusive() { log "INCONCLUSIVE $*"; exit 3; }
+
+device_ms() { echo $(( $(adb shell date +%s | tr -d '\r') * 1000 )); }
+posted() { adb shell dumpsys notification --noredact | tr -d '\r' | grep -qF "|$PKG|$1|"; }
+not_posted() { ! posted "$1"; }
+records() { adb shell run-as "$PKG" cat shared_prefs/pam-native-notification-schedule.xml 2>/dev/null | tr -d '\r' || true; }
+recorded() { records | grep -qF "name=\"$1\""; }
+not_recorded() { ! recorded "$1"; }
+await() { # seconds, command...
+    local deadline=$(( $(date +%s) + $1 )); shift
+    until "$@"; do [ "$(date +%s)" -lt "$deadline" ] || return 1; sleep 2; done
+}
+reboot_device() {
+    adb reboot
+    adb wait-for-device
+    await 300 sh -c '[ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" = 1 ]' \
+        || inconclusive "the device did not finish booting in 300 s"
+    # Standby buckets defer alarms of apps nobody opened recently; the test app never is.
+    adb shell am set-standby-bucket "$PKG" active >/dev/null 2>&1 || true
+}
+
+adb install -r -t -g "$APK" >/dev/null
+armed=$(device_ms)
+overdue_at=$((armed + OVERDUE_SECONDS * 1000))
+future_at=$((armed + FUTURE_SECONDS * 1000))
+adb shell am instrument -w -r \
+    -e class dev.pam.notifications.ScheduledNotificationsRebootTest \
+    -e pamRebootPhase arm -e armedAt "$armed" \
+    -e overdueSeconds "$OVERDUE_SECONDS" -e futureSeconds "$FUTURE_SECONDS" \
+    "$PKG/androidx.test.runner.AndroidJUnitRunner" | tr -d '\r' >"$OUT/arm.txt"
+grep -q '^OK (1 test)' "$OUT/arm.txt" || { cat "$OUT/arm.txt"; log "FAIL the arm step"; exit 1; }
+records >"$OUT/records-armed.xml"
+check "overdue and future are recorded before the restart" sh -c "grep -qF 'name=\"qa-reboot-overdue\"' '$OUT/records-armed.xml' && grep -qF 'name=\"qa-reboot-future\"' '$OUT/records-armed.xml'"
+# Out of the stopped state (as a real app the user opened), so BOOT_COMPLETED reaches it.
+adb shell am start -W -n "$PKG/dev.pam.notifications.HarnessLauncherActivity" >/dev/null
+adb shell input keyevent KEYCODE_HOME
+[ "$(device_ms)" -lt $((overdue_at - 3000)) ] || inconclusive "arming took longer than ${OVERDUE_SECONDS} s"
+
+log "restart 1 (overdue due in $(( (overdue_at - $(device_ms)) / 1000 )) s)"
+adb logcat -c || true
+reboot_device
+booted=$(device_ms)
+[ "$booted" -gt "$overdue_at" ] || inconclusive "the device was back before the overdue one came due"
+[ "$booted" -lt $((future_at - 60000)) ] || inconclusive "boot took too long for the future one (raise FUTURE_SECONDS)"
+log "booted; future due in $(( (future_at - booted) / 1000 )) s"
+
+check "overdue is shown after the restart, without opening the app" await 120 posted "$OVERDUE_ID"
+check "overdue's record is gone" not_recorded qa-reboot-overdue
+check "future is still recorded" recorded qa-reboot-future
+check "future is not shown before its time" not_posted "$FUTURE_ID"
+check "cancelled is not shown" not_posted "$CANCELLED_ID"
+check "cancelled has no record" not_recorded qa-reboot-cancelled
+records >"$OUT/records-booted.xml"
+adb shell dumpsys alarm | tr -d '\r' | grep -F "$PKG" >"$OUT/alarms-booted.txt" || true
+
+until [ "$(device_ms)" -ge $((future_at - 5000)) ]; do sleep 5; done
+check "future still not shown 5 s before its time" not_posted "$FUTURE_ID"
+# setAndAllowWhileIdle is inexact: up to 3/4 of the remaining delay late.
+check "future is shown by its re-armed alarm" await $((FUTURE_SECONDS + 60)) posted "$FUTURE_ID"
+log "future shown $(( ($(device_ms) - future_at) / 1000 )) s after its time"
+check "future's record is gone once shown" await 10 not_recorded qa-reboot-future
+adb logcat -d >"$OUT/logcat-boot1.txt" || true
+
+log "restart 2"
+reboot_device
+sleep 60
+check "nothing is shown again after a second restart (overdue)" not_posted "$OVERDUE_ID"
+check "nothing is shown again after a second restart (future)" not_posted "$FUTURE_ID"
+check "nothing is shown after a second restart (cancelled)" not_posted "$CANCELLED_ID"
+records >"$OUT/records-boot2.xml"
+check "no record is left" sh -c "! grep -qF 'qa-reboot-' '$OUT/records-boot2.xml'"
+adb logcat -d >"$OUT/logcat-boot2.txt" || true
+if grep -E 'FATAL EXCEPTION|AndroidRuntime: Process: dev.pam' "$OUT"/logcat-boot*.txt >/dev/null; then
+    log "FAIL a crash in logcat"; failures=$((failures + 1))
+fi
+
+log "failures: $failures"
+[ "$failures" -eq 0 ]
