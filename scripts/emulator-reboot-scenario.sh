@@ -52,6 +52,33 @@ package_state() { # label
         | tr -d '\r' >"$OUT/boot-receivers-$1.txt" 2>&1 || true
     log "package $1: $(grep -m1 -oE 'stopped=(true|false)' "$OUT/package-$1.txt" || echo 'stopped=?'), BOOT_COMPLETED receivers: $(grep -c ScheduledNotificationsRestoreReceiver "$OUT/boot-receivers-$1.txt" || true)"
 }
+# Also printed to the job log: the report artifact cannot always be downloaded
+# (a duplicate entry in its zip), and these lines decide harness vs plugin.
+diagnose() { # label
+    adb logcat -d >"$OUT/logcat-$1.txt" || true
+    {
+        echo "--- diagnose $1"
+        echo "control broadcast: $(tr '\n' ' ' <"$OUT/control-broadcast.txt" 2>/dev/null)"
+        adb shell dumpsys package "$PKG" | tr -d '\r' | { grep -E 'stopped=|POST_NOTIFICATIONS|targetSdk' || true; } | sed 's/^ */  /'
+        echo "appops POST_NOTIFICATION: $(adb shell cmd appops get "$PKG" POST_NOTIFICATION | tr -d '\r')"
+        echo "records: $(records | { grep -oE 'name="[^"]+"' || true; } | tr '\n' ' ')"
+        echo "notifications of $PKG in dumpsys:"
+        adb shell dumpsys notification --noredact | tr -d '\r' | { grep -F "$PKG" || echo '  (none)'; } | sed 's/^ */  /' | head -20
+        echo "logcat lines of $PKG, NotificationService and crashes:"
+        grep -E "$PKG|NotificationService|PamNotification|AndroidRuntime|BOOT_COMPLETED" "$OUT/logcat-$1.txt" \
+            | grep -vE 'PackageParsing|IconCache|AppsFilter|dexopt|StorageManagerService' | tail -80 || true
+    } 2>&1 | tee -a "$OUT/scenario.log"
+}
+# Does posted() see a notification at all? The shell posts one with a known key.
+detector_check() {
+    adb shell cmd notification post -t 'QA detector' qa-detector 'detector check' >/dev/null 2>&1 || true
+    if adb shell dumpsys notification --noredact | tr -d '\r' | grep -qF '|com.android.shell|'; then
+        log "DETECTOR a shell notification is listed with a |pkg|id| key: posted() can see notifications"
+    else
+        log "DETECTOR a shell notification is NOT found by the |pkg|...| pattern: posted() is blind"
+    fi
+    adb shell dumpsys notification --noredact | tr -d '\r' | { grep -m2 -F 'key=0|com.android.shell' || true; } | tee -a "$OUT/scenario.log"
+}
 reboot_device() {
     adb reboot
     adb wait-for-device
@@ -104,6 +131,8 @@ if ! await 120 posted "$OVERDUE_ID"; then
             log "CONTROL a root BOOT_COMPLETED sent straight to the receiver does NOT show overdue: the receiver/restore is broken"
         fi
         records >"$OUT/records-control.xml"
+        diagnose control
+        detector_check
     else
         log "CONTROL not run (adb root unavailable)"
     fi
@@ -121,8 +150,14 @@ adb shell dumpsys alarm | tr -d '\r' | grep -F "$PKG" >"$OUT/alarms-booted.txt" 
 until [ "$(device_ms)" -ge $((future_at - 5000)) ]; do sleep 5; done
 check "future still not shown 5 s before its time" not_posted "$FUTURE_ID"
 # setAndAllowWhileIdle is inexact: up to 3/4 of the remaining delay late.
-check "future is shown by its re-armed alarm" await $((FUTURE_SECONDS + 60)) posted "$FUTURE_ID"
-log "future shown $(( ($(device_ms) - future_at) / 1000 )) s after its time"
+if await $((FUTURE_SECONDS + 60)) posted "$FUTURE_ID"; then
+    log "PASS future is shown by its re-armed alarm"
+    log "future shown $(( ($(device_ms) - future_at) / 1000 )) s after its time"
+else
+    log "FAIL future is shown by its re-armed alarm"
+    failures=$((failures + 1))
+    diagnose future
+fi
 check "future's record is gone once shown" await 10 not_recorded qa-reboot-future
 adb logcat -d >"$OUT/logcat-boot1.txt" || true
 
