@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.2.0 - 2026-12-09
+
+### Fixed
+
+- iOS: the plugin declares the `aps-environment` entitlement, which PAM Native sets
+  to `development` in Debug and `production` in Release. Without a
+  `GoogleService-Info.plist`, the app was signed without it, so iOS refused
+  `registerForRemoteNotifications` and `PushNotifications::register()` never
+  reported the APNs token.
+
+### Changed
+
+- The app's signing identity gains the Push Notifications capability. Automatic
+  signing (the default) handles it. With manual signing, enable Push Notifications on
+  the App ID and regenerate the profiles (see "Upgrading" in the README).
+
 ## 0.1.15 - 2026-12-08
 
 ### Security
