@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
-# Notifications::schedule() across a REAL device restart (adb reboot), on an emulator or a
+# Notifications::schedule() across a REAL device restart, on an emulator or a
 # device with adb. Needs the instrumentation APK (gradlew -p android assembleDebugAndroidTest).
 #
 #   1. ScheduledNotificationsRebootTest (-e pamRebootPhase arm) records three schedules:
 #      "overdue" (due while the device restarts), "future" (due minutes after it is back)
 #      and "cancelled" (cancelled before the restart).
-#   2. adb reboot. Without the app being opened:
+#   2. Restart (svc power reboot, as from the power menu). Without the app being opened:
 #      - overdue is shown once, right after BOOT_COMPLETED, and its record is gone;
 #      - future is recorded, not shown before its time, then shown by its re-armed alarm;
 #      - cancelled is never shown and has no record.
-#   3. adb reboot again: nothing comes back, no record is left.
+#   3. Restart again: nothing comes back, no record is left.
 #
 # Everything after the first step is read from the shell (dumpsys notification, the
 # records file through run-as), so no instrumentation restarts or force-stops the app.
@@ -79,11 +79,30 @@ detector_check() {
     fi
     adb shell dumpsys notification --noredact | tr -d '\r' | { grep -m2 -F 'key=0|com.android.shell' || true; } | tee -a "$OUT/scenario.log"
 }
+boot_id() { adb shell cat /proc/sys/kernel/random/boot_id 2>/dev/null | tr -d '\r' || true; }
+went_down() { # boot id before
+    ! adb shell true >/dev/null 2>&1 || [ "$(boot_id)" != "$1" ]
+}
+booted_again() { # boot id before
+    local now; now=$(boot_id)
+    [ -n "$now" ] && [ "$now" != "$1" ] \
+        && [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]
+}
+# A restart as the user does it: through the framework's shutdown, which writes the
+# package settings to disk. `adb reboot` restarts from init without it, and the package
+# comes back with the stopped state written by the install and the instrumentation's
+# force-stop, so the system skips it for BOOT_COMPLETED (#508, run 48509236898).
 reboot_device() {
-    adb reboot
+    local before; before=$(boot_id)
+    adb shell svc power reboot pam-reboot-scenario >/dev/null 2>&1 || true
+    if await 90 went_down "$before"; then
+        log "restarting through the framework (svc power reboot)"
+    else
+        log "svc power reboot did not restart the device in 90 s: adb reboot (no framework shutdown)"
+        adb reboot
+    fi
     adb wait-for-device
-    await 300 sh -c '[ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" = 1 ]' \
-        || inconclusive "the device did not finish booting in 300 s"
+    await 300 booted_again "$before" || inconclusive "the device did not finish booting in 300 s"
     # Standby buckets defer alarms of apps nobody opened recently; the test app never is.
     adb shell am set-standby-bucket "$PKG" active >/dev/null 2>&1 || true
 }
