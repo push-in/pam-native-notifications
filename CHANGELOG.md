@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Tests
+
+- Robolectric suites for the notification-open launch (push-in/pam-team#152):
+  forged extras sent to the exported launcher, with the app running and with a
+  cold start, call no endpoint and reach no PHP; a launch the plugin signed
+  still does both. They fail against 0.1.14. No change to the shipped plugin.
+
 ## 0.2.1 - 2026-12-10
 
 ### Fixed

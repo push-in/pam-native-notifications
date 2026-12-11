@@ -296,6 +296,21 @@ cd android
   lint testDebugUnitTest connectedDebugAndroidTest
 ```
 
+`testDebugUnitTest` includes two Robolectric suites that run the launch path
+end to end without a device: `ForgedLaunchRobolectricTest` starts the exported
+launcher with forged notification-open extras, running and cold, and checks
+that the stored token reaches no endpoint and nothing reaches PHP;
+`SignedLaunchRobolectricControlTest` checks that a launch the plugin signed
+still calls its endpoint and reaches PHP. The first run downloads Robolectric's
+`android-all-instrumented` jar (about 200 MB) into `~/.m2`.
+
+<a id="evaluated-packages"></a>
+### Evaluated packages
+
+| Package | Use | Evaluation |
+| --- | --- | --- |
+| [`org.robolectric:robolectric`](https://github.com/robolectric/robolectric) 4.18.1 | `testImplementation` only, exact version; never part of the plugin an app builds | Maintained by the Robolectric project at Google, MIT, about 6k GitHub stars, active releases (4.19 in beta). No advisories in OSV (Maven ecosystem). Cost: the ~200 MB `android-all-instrumented` download on the first test run, from Google's Maven Central mirror (`android/build.gradle.kts`). |
+
 <a id="docs"></a>
 ## <picture><img src=".github/assets/icons/book.svg" width="22" height="22" alt=""></picture> Docs
 
