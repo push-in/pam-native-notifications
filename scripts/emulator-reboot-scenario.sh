@@ -35,10 +35,14 @@ check() { # description, command...
 inconclusive() { log "INCONCLUSIVE $*"; exit 3; }
 
 device_ms() { echo $(( $(adb shell date +%s | tr -d '\r') * 1000 )); }
-posted() { adb shell dumpsys notification --noredact | tr -d '\r' | grep -qF "|$PKG|$1|"; }
-not_posted() { ! posted "$1"; }
+# Never end a pipeline with `grep -q` here: it exits at the first match, the producer
+# gets SIGPIPE and, under pipefail, a notification that is shown reads as missing.
+# Read the whole dump, and fail both checks when dumpsys itself fails.
+notifications() { adb shell dumpsys notification --noredact | tr -d '\r'; }
+posted() { local dump; dump=$(notifications) || return 1; [[ $dump == *"|$PKG|$1|"* ]]; }
+not_posted() { local dump; dump=$(notifications) || return 1; [[ $dump != *"|$PKG|$1|"* ]]; }
 records() { adb shell run-as "$PKG" cat shared_prefs/pam-native-notification-schedule.xml 2>/dev/null | tr -d '\r' || true; }
-recorded() { records | grep -qF "name=\"$1\""; }
+recorded() { local xml; xml=$(records); [[ $xml == *"name=\"$1\""* ]]; }
 not_recorded() { ! recorded "$1"; }
 await() { # seconds, command...
     local deadline=$(( $(date +%s) + $1 )); shift
@@ -72,7 +76,8 @@ diagnose() { # label
 # Does posted() see a notification at all? The shell posts one with a known key.
 detector_check() {
     adb shell cmd notification post -t 'QA detector' qa-detector 'detector check' >/dev/null 2>&1 || true
-    if adb shell dumpsys notification --noredact | tr -d '\r' | grep -qF '|com.android.shell|'; then
+    local dump; dump=$(notifications || true)
+    if [[ $dump == *'|com.android.shell|'* ]]; then
         log "DETECTOR a shell notification is listed with a |pkg|id| key: posted() can see notifications"
     else
         log "DETECTOR a shell notification is NOT found by the |pkg|...| pattern: posted() is blind"
