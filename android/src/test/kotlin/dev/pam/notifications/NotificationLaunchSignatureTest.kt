@@ -98,6 +98,17 @@ class NotificationLaunchSignatureTest {
     }
 
     @Test
+    fun theMissedFlagIsSignedAndCannotBeGraftedOntoAnOnTimeTap() {
+        val onTime = launch - PamNotificationButtons.EXTRA_OPEN_BUTTON - PamNotificationButtons.EXTRA_OPEN_ENDPOINT
+        val missed = onTime + (PamNotificationLaunch.MISSED to true)
+        assertTrue(PamNotificationLaunch.valid(key, missed, PamNotificationLaunch.sign(key, missed)))
+        assertFalse(PamNotificationLaunch.valid(key, missed, PamNotificationLaunch.sign(key, onTime)))
+        assertThrows(IllegalArgumentException::class.java) {
+            PamNotificationLaunch.sign(key, onTime + (PamNotificationLaunch.MISSED to "true"))
+        }
+    }
+
+    @Test
     fun theEncodingKeepsValueBoundaries() {
         val one = mapOf(PamNotificationLaunch.TITLE to "ab", PamNotificationLaunch.BODY to "")
         val other = mapOf(PamNotificationLaunch.TITLE to "a", PamNotificationLaunch.BODY to "b")

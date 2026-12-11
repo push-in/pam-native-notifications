@@ -3,7 +3,6 @@ package dev.pam.notifications
 import dev.pam.nativeapp.modules.*
 
 import android.Manifest
-import android.app.AlarmManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -31,6 +30,11 @@ class NotificationsModule(context: Context) : NativeModule, SurfaceRetirableModu
     init {
         PamPushNotifications.attach(activity.applicationContext)
         PamNotificationActions.attach(activity.applicationContext)
+        // A force stop drops the app's alarms and sends no broadcast: arm the
+        // recorded schedules again when the app comes back.
+        worker.execute {
+            runCatching { PamScheduledNotifications.restore(activity.applicationContext, afterBoot = false) }
+        }
     }
 
     private fun background(completion: ModuleCompletion, work: () -> ByteArray) {
@@ -188,27 +192,35 @@ class NotificationsModule(context: Context) : NativeModule, SurfaceRetirableModu
     private fun schedule(payload: ByteArray, completion: ModuleCompletion) {
         val values = WireMap.decode(payload)
         val id = values.text("id")
-        val intent = notificationIntent(activity, id, values)
         val delay = values.integer("delaySeconds", 0).coerceIn(0, 31_536_000)
+        val entry = PamScheduledNotifications.Entry(
+            id = id,
+            triggerAt = System.currentTimeMillis() + delay * 1_000,
+            title = (values["title"] as? WireValue.Text)?.value.orEmpty(),
+            body = (values["body"] as? WireValue.Text)?.value.orEmpty(),
+            importance = ((values["importance"] as? WireValue.Integer)?.value ?: 2L).toInt(),
+            data = (values["data"] as? WireValue.Text)?.value.orEmpty(),
+            deepLink = (values["deepLink"] as? WireValue.Text)?.value.orEmpty(),
+        )
         if (delay == 0L) {
-            NotificationReceiver().onReceive(activity, intent)
+            NotificationReceiver().onReceive(activity, entry.intent(activity))
+            completion.complete(ModuleResultStatus.SUCCESS, ByteArray(0))
         } else {
-            val alarm = activity.getSystemService(AlarmManager::class.java)
-            alarm.setAndAllowWhileIdle(
-                AlarmManager.RTC_WAKEUP,
-                System.currentTimeMillis() + delay * 1_000,
-                pending(activity, id, intent),
-            )
+            // Same worker as cancel(): a schedule() then cancel() keep their order.
+            background(completion) {
+                PamScheduledNotifications.schedule(activity.applicationContext, entry)
+                ByteArray(0)
+            }
         }
-        completion.complete(ModuleResultStatus.SUCCESS, ByteArray(0))
     }
 
     private fun cancel(payload: ByteArray, completion: ModuleCompletion) {
         val id = WireMap.decode(payload).text("id")
-        val intent = Intent(activity, NotificationReceiver::class.java)
-        activity.getSystemService(AlarmManager::class.java).cancel(pending(activity, id, intent))
         activity.getSystemService(NotificationManager::class.java).cancel(id.hashCode())
-        completion.complete(ModuleResultStatus.SUCCESS, ByteArray(0))
+        background(completion) {
+            PamScheduledNotifications.cancel(activity.applicationContext, id)
+            ByteArray(0)
+        }
     }
 
     private fun ModuleCompletion.permission(granted: Boolean) {
@@ -223,33 +235,14 @@ class NotificationsModule(context: Context) : NativeModule, SurfaceRetirableModu
 
     private fun Map<String, WireValue>.integer(key: String, fallback: Long): Long =
         (this[key] as? WireValue.Integer)?.value ?: fallback
-
-    companion object {
-        private fun pending(context: Context, id: String, intent: Intent): PendingIntent =
-            PendingIntent.getBroadcast(
-                context,
-                id.hashCode(),
-                intent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-            )
-
-        private fun notificationIntent(
-            context: Context,
-            id: String,
-            values: Map<String, WireValue>,
-        ): Intent = Intent(context, NotificationReceiver::class.java).apply {
-            putExtra("id", id)
-            putExtra("title", (values["title"] as? WireValue.Text)?.value.orEmpty())
-            putExtra("body", (values["body"] as? WireValue.Text)?.value.orEmpty())
-            putExtra("importance", ((values["importance"] as? WireValue.Integer)?.value ?: 2L).toInt())
-            putExtra("data", (values["data"] as? WireValue.Text)?.value.orEmpty())
-            putExtra("deepLink", (values["deepLink"] as? WireValue.Text)?.value.orEmpty())
-        }
-    }
 }
 
 class NotificationReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        val triggerAt = intent.getLongExtra(PamScheduledNotifications.EXTRA_TRIGGER_AT, 0L)
+        if (triggerAt > 0L) {
+            PamScheduledNotifications.delivered(context, intent.getStringExtra("id").orEmpty(), triggerAt)
+        }
         val manager = context.getSystemService(NotificationManager::class.java)
         val importance = intent.getIntExtra("importance", 2).coerceIn(1, 4)
         val channelId = "pam-native-$importance"
@@ -274,7 +267,11 @@ class NotificationReceiver : BroadcastReceiver() {
                     PamNotificationLaunch.BODY to intent.getStringExtra("body").orEmpty(),
                     PamNotificationLaunch.DATA to intent.getStringExtra("data").orEmpty(),
                     PamNotificationLaunch.DEEP_LINK to intent.getStringExtra("deepLink").orEmpty(),
-                ),
+                ) + if (intent.getBooleanExtra(PamScheduledNotifications.EXTRA_MISSED, false)) {
+                    mapOf(PamNotificationLaunch.MISSED to true)
+                } else {
+                    emptyMap()
+                },
             )
         }
         val content = launch?.let {

@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Android: a notification scheduled with `Notifications::schedule()` and a delay no longer
+  disappears when the device restarts. Android drops an app's alarms on restart and force
+  stop; the plugin now records each pending schedule in a private preferences file (deleted
+  when it fires or with `cancel()`) and a `BOOT_COMPLETED` / `MY_PACKAGE_REPLACED` receiver
+  arms them again. One that came due while the device was off is shown once after the
+  restart, and its tap reaches PHP with the new `PushMessage::$missed` set to `true`.
+  Force-stopped apps get their future schedules back when they open.
+- README: the Android permissions table lists `RECEIVE_BOOT_COMPLETED`, `INTERNET` and
+  `ACCESS_NETWORK_STATE` with the reason for each, and the restart behaviour on Android
+  and iOS is documented.
+
 ## 0.2.1 - 2026-12-10
 
 ### Fixed
