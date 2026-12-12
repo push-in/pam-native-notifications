@@ -34,6 +34,15 @@ android {
 
     testOptions {
         unitTests.isReturnDefaultValues = true
+        unitTests.all {
+            // Robolectric downloads android-all-instrumented (~200 MB) on its first run,
+            // outside Gradle's repositories. Maven Central answers CI runners 429 for
+            // minutes at a time; Google's public mirror serves the same artifacts.
+            it.systemProperty(
+                "robolectric.dependency.repo.url",
+                "https://maven-central.storage-download.googleapis.com/maven2",
+            )
+        }
     }
 
     lint {
@@ -48,6 +57,7 @@ dependencies {
     implementation("androidx.core:core-ktx:1.17.0")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20250517")
+    testImplementation("org.robolectric:robolectric:4.18.1")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
     androidTestImplementation("androidx.test:runner:1.7.0")
 }
