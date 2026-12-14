@@ -35,7 +35,8 @@
             "Security"
         ],
         "usageDescriptions": {},
-        "entitlements": "ios/PamNativeNotifications.entitlements"
+        "entitlements": "ios/PamNativeNotifications.entitlements",
+        "infoPlist": "ios/Info.plist"
     },
     "options": {
         "configKey": "notifications",

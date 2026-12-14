@@ -202,7 +202,7 @@ push rendered with the app closed writes nothing to disk. Call
 | Platform | Declared by the plugin |
 | --- | --- |
 | Android | `android.permission.POST_NOTIFICATIONS` |
-| iOS | `aps-environment` entitlement (Push Notifications capability); no usage description, notification authorization is requested at runtime |
+| iOS | `aps-environment` entitlement (Push Notifications capability); `UIBackgroundModes`: `remote-notification` (data-only pushes); no usage description, notification authorization is requested at runtime |
 | iOS, `conversation` option only | `NSUserActivityTypes`: `INSendMessageIntent` (communication notifications) |
 | Android, `conversation` option only | `<meta-data android:name="dev.pam.notifications.conversation">`; no permission |
 
@@ -298,7 +298,9 @@ true}} in pam-native.json`, and rules stored by an earlier version stop renderin
 Local notifications, push tokens, push events and rendered pushes with buttons work
 as before. Apps without messaging no longer ship messaging code, which App Review
 reported as hidden features (guideline 2.5.19). PAM Native 1.58 also removed
-`INSendMessageIntent` from the host `Info.plist`; the option adds it back.
+`INSendMessageIntent` and the `remote-notification` background mode from the
+host `Info.plist`: the option adds the first back, and the plugin declares the
+second.
 
 ### To 0.2.0
 

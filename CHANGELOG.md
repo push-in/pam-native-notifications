@@ -17,6 +17,8 @@
   `PushRendering` rules with conversations, reply, mark-as-read or reply failures
   fail with a message that names the setting, and stored conversation rules stop
   rendering. Requires PAM Native 1.58.0. See "Upgrading to 0.3.0" in the README.
+- iOS: the plugin declares the `remote-notification` background mode
+  (`ios/Info.plist`), which PAM Native 1.58 no longer puts in every app.
 
 ### Tests
 

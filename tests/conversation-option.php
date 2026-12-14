@@ -59,6 +59,11 @@ foreach (['import Intents', 'INSendMessageIntent(', 'UNTextInputNotificationActi
     $assert(str_contains($on, $needle), 'with the option the conversation code is compiled: '.$needle);
 }
 
+// Every app with the plugin wakes for data-only pushes; the core host no longer declares it.
+$plugin = new DOMDocument();
+$assert(($descriptor['ios']['infoPlist'] ?? null) === 'ios/Info.plist' && $plugin->load($root.'/ios/Info.plist', LIBXML_NONET) === true, 'the plugin has an Info.plist');
+$assert(preg_replace('/\s+/', '', $plugin->getElementsByTagName('dict')->item(0)?->textContent ?? '') === 'UIBackgroundModesremote-notification', 'the plugin Info.plist declares only the remote-notification background mode');
+
 // The fragments only the option merges.
 $plist = new DOMDocument();
 $assert($plist->load($root.'/'.$option['ios']['infoPlist'], LIBXML_NONET) === true, 'the option Info.plist is a property list');
@@ -79,7 +84,7 @@ foreach ([$root.'/ios/PamNativeNotifications.entitlements', $root.'/android/src/
 $core = $root.'/vendor/pushinbr/pam-native';
 require_once $core.'/packages/native/cli/bootstrap.php';
 $hostPlist = (string) file_get_contents($core.'/ios-host/App/Info.plist');
-$assert(!str_contains($hostPlist, 'NSUserActivityTypes'), 'the PAM Native host declares no activity types of its own');
+$assert(!str_contains($hostPlist, 'NSUserActivityTypes') && !str_contains($hostPlist, 'UIBackgroundModes'), 'the PAM Native host declares no activity types or background modes of its own');
 
 // A scratch app with this plugin, as Composer installs it.
 $app = sys_get_temp_dir().'/pam-notifications-conversation-'.getmypid().'-'.hrtime(true);
