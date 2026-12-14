@@ -122,15 +122,21 @@ public enum PluginPushNotifications {
         }
     }
 
-    /// UNUserNotificationCenterDelegate `didReceive`: handles conversation
-    /// inline replies / mark-as-read natively (endpoint delivery, durable
-    /// Notifications::onAction() queue) and reports other taps as opens.
+    /// UNUserNotificationCenterDelegate `didReceive`: handles rule buttons and,
+    /// with the conversation option, inline replies / mark-as-read natively
+    /// (endpoint delivery, durable Notifications::onAction() queue) and
+    /// reports other taps as opens.
     /// Call `completionHandler` exactly as UIKit hands it in.
     public static func didReceive(response: UNNotificationResponse, completionHandler: @escaping () -> Void) {
         let userInfo = response.notification.request.content.userInfo
-        // APNs pushes whose category belongs to a PushRendering rule (reply,
-        // mark-as-read, retry, buttons) are answered natively.
-        if userInfo[PamConversationNotifications.userInfoKey] == nil,
+        #if PAM_OPTION_CONVERSATION
+        let conversation = userInfo[PamConversationNotifications.userInfoKey] as? String
+        #else
+        let conversation: String? = nil
+        #endif
+        // APNs pushes whose category belongs to a PushRendering rule (buttons;
+        // reply, mark-as-read and retry with the option) are answered natively.
+        if conversation == nil,
            response.actionIdentifier != UNNotificationDefaultActionIdentifier,
            response.actionIdentifier != UNNotificationDismissActionIdentifier {
             let token = PamBackgroundTaskToken()
@@ -145,16 +151,24 @@ public enum PluginPushNotifications {
             if handled { return }
             token.end()
         }
-        guard let key = userInfo[PamConversationNotifications.userInfoKey] as? String,
-              response.actionIdentifier == PamConversationNotifications.replyAction ||
-                response.actionIdentifier == PamNotificationCategories.retryAction ||
-                response.actionIdentifier == PamConversationNotifications.markReadAction else {
-            if response.actionIdentifier != UNNotificationDismissActionIdentifier {
-                didOpen(response: response)
-            }
-            completionHandler()
+        #if PAM_OPTION_CONVERSATION
+        if let key = conversation,
+           response.actionIdentifier == PamConversationNotifications.replyAction ||
+             response.actionIdentifier == PamNotificationCategories.retryAction ||
+             response.actionIdentifier == PamConversationNotifications.markReadAction {
+            handleConversationAction(response, key: key, completionHandler: completionHandler)
             return
         }
+        #endif
+        if response.actionIdentifier != UNNotificationDismissActionIdentifier {
+            didOpen(response: response)
+        }
+        completionHandler()
+    }
+
+    #if PAM_OPTION_CONVERSATION
+    private static func handleConversationAction(_ response: UNNotificationResponse, key: String, completionHandler: @escaping () -> Void) {
+        let userInfo = response.notification.request.content.userInfo
         let retrying = response.actionIdentifier == PamNotificationCategories.retryAction
         let type = response.actionIdentifier == PamConversationNotifications.markReadAction
             ? PamNotificationActionType.markRead
@@ -185,6 +199,7 @@ public enum PluginPushNotifications {
             }
         }
     }
+    #endif
 
     /// `application(_:didReceiveRemoteNotification:fetchCompletionHandler:)`
     /// for data-only (`content-available: 1`) pushes: applies PushRendering
@@ -316,6 +331,9 @@ public final class NotificationsModule: NativeModule, ClosableNativeModule {
                 }
                 completion(.success, Data())
             case "showConversation":
+                #if !PAM_OPTION_CONVERSATION
+                throw NotificationsError(PamNotificationError.conversationOff)
+                #else
                 let values = try WireMap.decode(payload)
                 guard case let .text(specJSON)? = values["spec"],
                       let object = try JSONSerialization.jsonObject(with: Data(specJSON.utf8)) as? [String: Any] else {
@@ -329,13 +347,18 @@ public final class NotificationsModule: NativeModule, ClosableNativeModule {
                         completion(.success, (try? WireMap.encode(["key": .text(spec.key)])) ?? Data())
                     }
                 }
+                #endif
             case "cancelConversation":
+                #if !PAM_OPTION_CONVERSATION
+                throw NotificationsError(PamNotificationError.conversationOff)
+                #else
                 let values = try WireMap.decode(payload)
                 guard case let .text(key)? = values["key"] else {
                     throw NotificationsError("Missing conversation key")
                 }
                 PamConversationNotifications.cancel(key: key)
                 completion(.success, Data())
+                #endif
             case "nextAction":
                 PamNotificationActions.next(completion)
             case "registerPushRendering":

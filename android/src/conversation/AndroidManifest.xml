@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Merged only into apps with "plugins": {"notifications": {"conversation": true}}. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <meta-data android:name="dev.pam.notifications.conversation" android:value="true" />
+    </application>
+</manifest>

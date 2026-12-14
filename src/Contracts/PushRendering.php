@@ -23,6 +23,10 @@ use function is_scalar;
  *         ->suppressWhenRoute('chat/{chat_id}')
  *         ->register();
  *
+ * conversation(), dismissConversation(), reply(), markRead() and
+ * replyFailures() need "plugins": {"notifications": {"conversation": true}}
+ * in pam-native.json; without it register() fails.
+ *
  * Android only (Firebase data messages). Pushes with a `notification` payload
  * are displayed by the OS and never reach the rules.
  *

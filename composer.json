@@ -1,6 +1,6 @@
 {
     "name": "pushinbr/pam-native-notifications",
-    "description": "Optional native notifications, conversation actions and push rendering for PAM Native.",
+    "description": "Optional native notifications, push rendering and opt-in conversation actions for PAM Native.",
     "homepage": "https://pamphp.com/native/notifications/",
     "support": {
         "docs": "https://pamphp.com/native/notifications/"
@@ -17,7 +17,7 @@
     ],
     "require": {
         "php": "^8.5",
-        "pushinbr/pam-native": "^1.54.16"
+        "pushinbr/pam-native": "^1.58"
     },
     "autoload": {
         "psr-4": {

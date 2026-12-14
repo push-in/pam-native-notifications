@@ -17,14 +17,7 @@ $assert(($descriptor['ios']['infoPlist'] ?? null) === 'ios/Info.plist' && $modes
 $assert(preg_replace('/\s+/', '', $modes->getElementsByTagName('dict')->item(0)?->textContent ?? '') === 'UIBackgroundModesremote-notification', 'the plugin declares the remote-notification background mode, which PAM Native 1.58 hosts no longer do');
 
 $core = dirname(__DIR__).'/vendor/pushinbr/pam-native';
-if (!is_file($core.'/packages/native/cli/bootstrap.php')) {
-    // The PHP CLI ships from PAM Native 1.55.0. Older cores (the lowest graph, ^1.54.16)
-    // merge plugin entitlements in the Rust CLI, which PAM Native tests itself.
-    echo "ios-entitlements: skipped, the installed PAM Native core has no PHP CLI (needs 1.55.0+)\n";
-
-    return;
-}
-require $core.'/packages/native/cli/bootstrap.php';
+require_once $core.'/packages/native/cli/bootstrap.php';
 
 $app = sys_get_temp_dir().'/pam-notifications-entitlements-'.getmypid().'-'.hrtime(true);
 mkdir($app.'/vendor/composer', 0700, true);
