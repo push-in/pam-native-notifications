@@ -298,7 +298,9 @@ true}} in pam-native.json`, and rules stored by an earlier version stop renderin
 Local notifications, push tokens, push events and rendered pushes with buttons work
 as before. Apps without messaging no longer ship messaging code, which App Review
 reported as hidden features (guideline 2.5.19). PAM Native 1.58 also removed
-`INSendMessageIntent` from the host `Info.plist`; the option adds it back.
+`INSendMessageIntent` and the `remote-notification` background mode from the
+host `Info.plist`: the option adds the first back, and the plugin declares the
+second.
 
 ### To 0.2.0
 
