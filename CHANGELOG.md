@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Fixed
+
+- iOS: the plugin declares the `remote-notification` background mode
+  (`ios/Info.plist`). PAM Native 1.58 stops declaring it in every app's host
+  `Info.plist` (push-in/pam-team#734, #738); with this version, data-only
+  pushes keep waking the app in the background on any core.
+
 ### Tests
 
 - Robolectric suites for the notification-open launch (push-in/pam-team#152):

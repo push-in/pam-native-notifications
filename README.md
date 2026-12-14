@@ -189,7 +189,7 @@ push rendered with the app closed writes nothing to disk. Call
 | Platform | Declared by the plugin |
 | --- | --- |
 | Android | `android.permission.POST_NOTIFICATIONS` |
-| iOS | `aps-environment` entitlement (Push Notifications capability); no usage description, notification authorization is requested at runtime |
+| iOS | `aps-environment` entitlement (Push Notifications capability); `UIBackgroundModes`: `remote-notification` (data-only pushes); no usage description, notification authorization is requested at runtime |
 
 iOS refuses to register for remote notifications, and `PushNotifications::register()`
 never gets an APNs token, unless the app is signed with `aps-environment`. The plugin

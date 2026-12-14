@@ -12,6 +12,9 @@ use Pam\Native\Cli\Project\Project;
 
 $descriptor = json_decode((string) file_get_contents(dirname(__DIR__).'/pam-native.plugin.json'), true, flags: JSON_THROW_ON_ERROR);
 $assert(($descriptor['ios']['entitlements'] ?? null) === 'ios/PamNativeNotifications.entitlements', 'the plugin declares iOS entitlements');
+$modes = new DOMDocument();
+$assert(($descriptor['ios']['infoPlist'] ?? null) === 'ios/Info.plist' && $modes->load(dirname(__DIR__).'/ios/Info.plist', LIBXML_NONET) === true, 'the plugin has an Info.plist');
+$assert(preg_replace('/\s+/', '', $modes->getElementsByTagName('dict')->item(0)?->textContent ?? '') === 'UIBackgroundModesremote-notification', 'the plugin declares the remote-notification background mode, which PAM Native 1.58 hosts no longer do');
 
 $core = dirname(__DIR__).'/vendor/pushinbr/pam-native';
 if (!is_file($core.'/packages/native/cli/bootstrap.php')) {
