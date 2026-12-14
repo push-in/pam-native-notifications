@@ -27,7 +27,19 @@ pam composer require pushinbr/pam-native-notifications
 pam doctor --fix
 ```
 
-Requires `pushinbr/pam-native` 1.46 or newer. New to PAM? Create a project with `pam init my-app --template native` (see the [PAM Native overview](https://pamphp.com/native/overview/)).
+Requires `pushinbr/pam-native` 1.58 or newer. New to PAM? Create a project with `pam init my-app --template native` (see the [PAM Native overview](https://pamphp.com/native/overview/)).
+
+Conversation notifications (inline reply, mark-as-read) are opt-in. Turn them on
+only in an app that offers messaging, in `pam-native.json`:
+
+```json
+{ "plugins": { "notifications": { "conversation": true } } }
+```
+
+Without it the app ships no messaging code: no `Intents` framework, no
+`INSendMessageIntent`, no text-input notification actions and no
+`NSUserActivityTypes` entry. App Review rejects apps with messaging code they do
+not use as hidden features (guideline 2.5.19). See [Upgrading to 0.3.0](#to-030).
 
 <a id="quick-example"></a>
 ## <picture><img src=".github/assets/icons/code.svg" width="22" height="22" alt=""></picture> Quick example
@@ -45,6 +57,7 @@ Notifications::requestPermission(function (bool $granted): void {
 
 PushNotifications::register(fn (PushToken $token) => saveDeviceToken($token->value, $token->provider));
 
+// Needs "plugins": {"notifications": {"conversation": true}} in pam-native.json.
 Notifications::conversation('chat-7')
     ->title('Design team')
     ->group()
@@ -179,9 +192,9 @@ push rendered with the app closed writes nothing to disk. Call
 
 | Platform | Support | Notes |
 | --- | --- | --- |
-| Android | API 24+ | `androidx.core` 1.17.0; MessagingStyle conversations; native push rendering for Firebase data messages |
-| iOS | 15.0+ | UserNotifications, UIKit, Security (Keychain) |
-| PAM Native | 1.46.0 to < 2.0.0 | From `pam-native.plugin.json`; PHP 8.5+ |
+| Android | API 24+ | `androidx.core` 1.17.0; MessagingStyle conversations (opt-in); native push rendering for Firebase data messages |
+| iOS | 15.0+ | UserNotifications, UIKit, Security (Keychain); Intents only with the conversation option |
+| PAM Native | 1.58.0 to < 2.0.0 | From `pam-native.plugin.json`; PHP 8.5+ |
 
 <a id="requirements"></a>
 ## <picture><img src=".github/assets/icons/shield.svg" width="22" height="22" alt=""></picture> Permissions and requirements
@@ -190,6 +203,8 @@ push rendered with the app closed writes nothing to disk. Call
 | --- | --- |
 | Android | `android.permission.POST_NOTIFICATIONS` |
 | iOS | `aps-environment` entitlement (Push Notifications capability); no usage description, notification authorization is requested at runtime |
+| iOS, `conversation` option only | `NSUserActivityTypes`: `INSendMessageIntent` (communication notifications) |
+| Android, `conversation` option only | `<meta-data android:name="dev.pam.notifications.conversation">`; no permission |
 
 iOS refuses to register for remote notifications, and `PushNotifications::register()`
 never gets an APNs token, unless the app is signed with `aps-environment`. The plugin
@@ -255,15 +270,35 @@ and leaves durable retry state; worker threads expire when idle.
 ## <picture><img src=".github/assets/icons/bell.svg" width="22" height="22" alt=""></picture> Capabilities
 
 - `Notifications::schedule()` / `cancel()`: local notifications with importance, data and deep links (id up to 128 bytes, data up to 256 KiB)
-- `Notifications::conversation()`: MessagingStyle conversation notifications with sender avatars, inline reply and mark-as-read; `cancelGroup()` forgets the history
+- `Notifications::conversation()` (`conversation` option): MessagingStyle conversation notifications with sender avatars, inline reply and mark-as-read; `cancelGroup()` forgets the history
 - `PushNotifications::register()` / `unregister()` / `listen()` / `listenAndRoute()`: FCM and APNs tokens (`PushProvider::Fcm`, `Apns`) and `Received` / `Opened` push events
 - `PushNotifications::takeLaunchNotification()`: the tap that cold-started the app, read synchronously once per process and never redelivered by `listen()`
-- `Contracts\PushRendering`: Android rules that render Firebase data-only pushes natively while PHP is suspended or not running, with reply and mark-as-read endpoints and route-based suppression
+- `Contracts\PushRendering`: Android rules that render Firebase data-only pushes natively while PHP is suspended or not running, with reply and mark-as-read endpoints (`conversation` option) and route-based suppression
 - `Contracts\NotificationCredentials`: per-account tokens for action endpoints, sealed with an Android Keystore AES-GCM key or kept in the iOS Keychain (this device only, after first unlock)
 - Background push rendering is bounded to one worker and 64 queued messages; idle workers are released
 
 <a id="upgrading"></a>
 ## Upgrading
+
+<a id="to-030"></a>
+### To 0.3.0
+
+Conversations, inline reply and mark-as-read are now the `conversation` option, and
+the plugin needs PAM Native 1.58 or later. An app that uses
+`Notifications::conversation()`, `cancelGroup()`, or `PushRendering` rules with
+`conversation()`, `dismissConversation()`, `reply()`, `markRead()` or
+`replyFailures()` adds this to `pam-native.json` and rebuilds:
+
+```json
+{ "plugins": { "notifications": { "conversation": true } } }
+```
+
+Without it those calls fail with `Needs "plugins": {"notifications": {"conversation":
+true}} in pam-native.json`, and rules stored by an earlier version stop rendering.
+Local notifications, push tokens, push events and rendered pushes with buttons work
+as before. Apps without messaging no longer ship messaging code, which App Review
+reported as hidden features (guideline 2.5.19). PAM Native 1.58 also removed
+`INSendMessageIntent` from the host `Info.plist`; the option adds it back.
 
 ### To 0.2.0
 

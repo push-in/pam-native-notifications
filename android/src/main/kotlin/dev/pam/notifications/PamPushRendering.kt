@@ -89,11 +89,17 @@ public object PamPushRendering {
     internal const val KIND_NOTIFICATION = 2
     internal const val KIND_DISMISS = 3
 
+    /** Rule fields that need the conversation option, like the conversation kinds. */
+    private val MESSAGING_KEYS = listOf("reply", "markRead", "replyFailures")
+
     internal fun register(context: Context, ruleJson: String) {
         val rule = JSONObject(ruleJson)
         val type = rule.getString("type")
         require(type.isNotBlank() && type.length <= 128) { "Push rendering type is invalid" }
         require(rule.optInt("kind") in KIND_CONVERSATION..KIND_DISMISS) { "Push rendering kind is invalid" }
+        if (rule.optInt("kind") != KIND_NOTIFICATION || MESSAGING_KEYS.any { rule.optJSONObject(it) != null }) {
+            PamNotificationOptions.requireConversation(context)
+        }
         preferences(context).edit {
             putString(key(rule.optString("field", "type"), type, rule.optJSONObject("where"), rule.optJSONArray("requires")), rule.toString())
         }
@@ -143,7 +149,10 @@ public object PamPushRendering {
         fun text(template: String): String =
             if (template.isEmpty()) "" else NotificationTemplate.render(template, variables).trim()
 
-        when (rule.getInt("kind")) {
+        val kind = rule.getInt("kind")
+        // Rules stored before the app turned the option off render nothing (iOS parity).
+        if (kind != KIND_NOTIFICATION && !PamNotificationOptions.conversation(context)) return false
+        when (kind) {
             KIND_DISMISS -> {
                 val key = text(rule.optJSONObject("conversation")?.optString("key").orEmpty())
                 if (key.isEmpty()) return false

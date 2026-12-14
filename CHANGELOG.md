@@ -2,8 +2,28 @@
 
 ## Unreleased
 
+### Changed
+
+- **Conversations are opt-in** (push-in/pam-team#734). An app built with only
+  push notifications was rejected by App Review under guideline 2.5.19 ("hidden
+  features: messaging"): every app got the conversation code, the `Intents`
+  framework, `INSendMessageIntent` and text-input notification actions.
+  Conversations, inline reply, mark-as-read and failed-reply handling are now the
+  `conversation` option (`"plugins": {"notifications": {"conversation": true}}`
+  in `pam-native.json`). On iOS that code compiles only with the option
+  (`PAM_OPTION_CONVERSATION`), which also adds `NSUserActivityTypes`
+  (`INSendMessageIntent`) to the app. On Android the option adds a `<meta-data>`
+  entry; without it `Notifications::conversation()`, `cancelGroup()` and
+  `PushRendering` rules with conversations, reply, mark-as-read or reply failures
+  fail with a message that names the setting, and stored conversation rules stop
+  rendering. Requires PAM Native 1.58.0. See "Upgrading to 0.3.0" in the README.
+
 ### Tests
 
+- `tests/conversation-option.php` checks that the Swift compiled without the
+  option has no messaging API or conversation type and that an app turns it on
+  through `pam-native.json`; `ConversationOptionRobolectricTest` checks the
+  Android refusals.
 - Robolectric suites for the notification-open launch (push-in/pam-team#152):
   forged extras sent to the exported launcher, with the app running and with a
   cold start, call no endpoint and reach no PHP; a launch the plugin signed

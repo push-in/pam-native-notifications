@@ -3,58 +3,25 @@ import Foundation
 import UIKit
 import UserNotifications
 
-// iOS side of PushRenderingRule::category() / reply(hideWhen:) / replyFailures()
-// / action() (Android: PamPushRendering, PamNotificationActions). APNs alert
-// pushes carry the category the server chose; the framework registers each
-// rule's category with its reply (UNTextInputNotificationAction), mark-as-read
-// and buttons, answers them natively (app killed or not) with the rule's
-// endpoints and, when a reply fails, keeps the text in the tray with the
-// reason, a retry that reuses {action_id}/{uuid} and the draft field for the
-// opened app.
-
-/// What a failed inline reply shows, resolved from a ReplyFailures config.
-struct PamReplyFailure: Equatable {
-    let text: String
-    let retry: Bool
-    let keepReply: Bool
-
-    /// `status` <= 0: no HTTP response; a missing credential counts as 401.
-    static func resolve(_ config: [String: Any], status: Int, message: String?) -> PamReplyFailure {
-        let entry: [String: Any]
-        if status <= 0 {
-            entry = (config["offline"] as? [String: Any]) ?? [:]
-        } else {
-            let statuses = (config["statuses"] as? [[String: Any]]) ?? []
-            entry = statuses.first { candidate in
-                ((candidate["codes"] as? [Any]) ?? []).contains { ($0 as? NSNumber)?.intValue == status }
-            } ?? (config["otherwise"] as? [String: Any]) ?? [:]
-        }
-        let serverMessage = (entry["serverMessage"] as? Bool) ?? false
-        let trimmed = message?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let text = status > 0 && serverMessage && !trimmed.isEmpty && trimmed.count <= 160
-            ? trimmed
-            : (((entry["text"] as? String).flatMap { $0.isEmpty ? nil : $0 }) ?? "Could not send.")
-        return PamReplyFailure(
-            text: text,
-            retry: (entry["retry"] as? Bool) ?? (status <= 0),
-            keepReply: (entry["keepReply"] as? Bool) ?? (status <= 0)
-        )
-    }
-
-    /// Positive, unique per reply: milliseconds × 1000 + random.
-    static func createActionId(now: Int64 = Int64(Date().timeIntervalSince1970 * 1_000)) -> String {
-        String(now * 1_000 + Int64.random(in: 0..<1_000))
-    }
-}
+// iOS side of PushRenderingRule::category() / action() and, with the
+// conversation option, reply(hideWhen:) / markRead() / replyFailures()
+// (Android: PamPushRendering, PamNotificationActions). APNs alert pushes carry
+// the category the server chose; the framework registers each rule's category
+// with its buttons (plus reply and mark-as-read with the option), answers them
+// natively (app killed or not) with the rule's endpoints and, when a reply
+// fails, keeps the text in the tray with the reason, a retry that reuses
+// {action_id}/{uuid} and the draft field for the opened app.
 
 public enum PamNotificationCategories {
-    static let retryAction = "pam.reply.retry"
     static let buttonPrefix = "pam.button."
     static let failedRetrySuffix = ".pam-failed-retry"
     static let failedSuffix = ".pam-failed"
+    #if PAM_OPTION_CONVERSATION
+    static let retryAction = "pam.reply.retry"
     static let retryTextKey = "pam.retry.text"
     static let retryActionIdKey = "pam.retry.actionId"
     static let retryUuidKey = "pam.retry.uuid"
+    #endif
 
     /// Category identifier → its action identifiers, for every registered rule.
     static func plan(_ rules: [[String: Any]]) -> [String: [String]] {
@@ -62,9 +29,10 @@ public enum PamNotificationCategories {
         for rule in rules {
             guard let category = rule["category"] as? [String: Any],
                   let identifier = category["identifier"] as? String, !identifier.isEmpty else { continue }
+            let buttons = ((rule["actions"] as? [[String: Any]]) ?? []).compactMap { $0["id"] as? String }.map { buttonPrefix + $0 }
+            #if PAM_OPTION_CONVERSATION
             let hasReply = !(((rule["reply"] as? [String: Any])?["label"] as? String) ?? "").isEmpty
             let hasMarkRead = !(((rule["markRead"] as? [String: Any])?["label"] as? String) ?? "").isEmpty
-            let buttons = ((rule["actions"] as? [[String: Any]]) ?? []).compactMap { $0["id"] as? String }.map { buttonPrefix + $0 }
             var actions: [String] = []
             if hasReply { actions.append(PamConversationNotifications.replyAction) }
             if hasMarkRead { actions.append(PamConversationNotifications.markReadAction) }
@@ -76,6 +44,13 @@ public enum PamNotificationCategories {
                 plan[identifier + failedRetrySuffix] = [retryAction] + (hasReply ? [PamConversationNotifications.replyAction] : [])
                 plan[identifier + failedSuffix] = []
             }
+            #else
+            // Without the option, rules registered earlier keep their buttons only.
+            plan[identifier] = buttons
+            if let without = category["withoutReply"] as? String, !without.isEmpty {
+                plan[without] = buttons
+            }
+            #endif
         }
         return plan
     }
@@ -115,6 +90,7 @@ public enum PamNotificationCategories {
 
     private static func action(for identifier: String, rule: [String: Any]) -> UNNotificationAction? {
         switch identifier {
+        #if PAM_OPTION_CONVERSATION
         case PamConversationNotifications.replyAction:
             let label = ((rule["reply"] as? [String: Any])?["label"] as? String) ?? "Reply"
             return UNTextInputNotificationAction(identifier: identifier, title: label, options: [], textInputButtonTitle: label, textInputPlaceholder: "")
@@ -122,6 +98,7 @@ public enum PamNotificationCategories {
             return UNNotificationAction(identifier: identifier, title: ((rule["markRead"] as? [String: Any])?["label"] as? String) ?? "Mark as read", options: [])
         case retryAction:
             return UNNotificationAction(identifier: identifier, title: ((rule["replyFailures"] as? [String: Any])?["retryLabel"] as? String) ?? "Try again", options: [])
+        #endif
         default:
             guard identifier.hasPrefix(buttonPrefix) else { return nil }
             let id = String(identifier.dropFirst(buttonPrefix.count))
@@ -163,8 +140,11 @@ public enum PamNotificationCategories {
         let deepLink = ((rule["deepLink"] as? String) ?? "").isEmpty
             ? ""
             : PamNotificationTemplate.render((rule["deepLink"] as? String) ?? "", variables)
+        #if PAM_OPTION_CONVERSATION
         let thread = content.threadIdentifier
+        #endif
         switch response.actionIdentifier {
+        #if PAM_OPTION_CONVERSATION
         case PamConversationNotifications.replyAction, retryAction:
             let typed = (response as? UNTextInputNotificationResponse)?.userText
             let text = String((typed ?? (payload[retryTextKey] as? String) ?? "")
@@ -172,7 +152,7 @@ public enum PamNotificationCategories {
                 .prefix(PamConversationMessage.maxText))
             guard !text.isEmpty else { completion(); return true }
             let retrying = typed == nil
-            let actionId = (retrying ? payload[retryActionIdKey] as? String : nil) ?? PamReplyFailure.createActionId()
+            let actionId = (retrying ? payload[retryActionIdKey] as? String : nil) ?? PamNotificationActions.createActionId()
             let uuid = (retrying ? payload[retryUuidKey] as? String : nil) ?? UUID().uuidString.lowercased()
             variables["reply"] = text
             variables["action_id"] = actionId
@@ -211,6 +191,7 @@ public enum PamNotificationCategories {
                 }
                 if (200...299).contains(status) { removeThread(thread, then: finish) } else { finish() }
             }
+        #endif
         default:
             guard response.actionIdentifier.hasPrefix(buttonPrefix) else { return false }
             let id = String(response.actionIdentifier.dropFirst(buttonPrefix.count))
@@ -242,7 +223,7 @@ public enum PamNotificationCategories {
                     return true
                 }
                 // Optional endpoint of the open button, sent natively like action().
-                variables["action_id"] = PamReplyFailure.createActionId()
+                variables["action_id"] = PamNotificationActions.createActionId()
                 variables["uuid"] = UUID().uuidString.lowercased()
                 send(endpoint, variables: variables) { status, _, missingCredential in
                     PamNotificationActions.report(
@@ -253,7 +234,7 @@ public enum PamNotificationCategories {
                 }
                 return true
             }
-            variables["action_id"] = PamReplyFailure.createActionId()
+            variables["action_id"] = PamNotificationActions.createActionId()
             variables["uuid"] = UUID().uuidString.lowercased()
             send(button["endpoint"] as? [String: Any], variables: variables) { status, _, missingCredential in
                 let finish = {
@@ -288,6 +269,7 @@ public enum PamNotificationCategories {
         }
     }
 
+    #if PAM_OPTION_CONVERSATION
     /// iOS cannot edit a delivered push: a local notification in the same thread keeps the unsent text.
     private static func postFailure(
         _ failure: PamReplyFailure,
@@ -331,4 +313,5 @@ public enum PamNotificationCategories {
             completion()
         }
     }
+    #endif
 }
