@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.2.2 - 2026-12-15
+
 ### Fixed
 
 - iOS: the plugin declares the `remote-notification` background mode
