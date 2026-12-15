@@ -67,11 +67,13 @@ class NotificationsModule(context: Context) : NativeModule, SurfaceRetirableModu
                     completion.complete(ModuleResultStatus.SUCCESS, ByteArray(0))
                 }
                 "showConversation" -> background(completion) {
+                    PamNotificationOptions.requireConversation(activity.applicationContext)
                     val spec = ConversationSpec.from(JSONObject(WireMap.decode(payload).text("spec")))
                     PamConversationNotifications.show(activity.applicationContext, spec)
                     WireMap.encode(mapOf("key" to WireValue.Text(spec.key)))
                 }
                 "cancelConversation" -> {
+                    PamNotificationOptions.requireConversation(activity.applicationContext)
                     PamConversationNotifications.cancel(activity.applicationContext, WireMap.decode(payload).text("key"))
                     completion.complete(ModuleResultStatus.SUCCESS, ByteArray(0))
                 }

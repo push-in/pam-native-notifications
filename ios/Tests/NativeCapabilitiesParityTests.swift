@@ -11,6 +11,7 @@ final class NativeCapabilitiesParityTests: XCTestCase {
         super.tearDown()
     }
 
+    #if PAM_OPTION_CONVERSATION
     func testAvatarMemoReturnsRecentBytesAndStaysBounded() {
         let memo = PamAvatarMemo()
         let small = Data(repeating: 1, count: 1_024)
@@ -25,6 +26,7 @@ final class NativeCapabilitiesParityTests: XCTestCase {
         XCTAssertNil(memo.get("https://cdn.example/a.png"))
         XCTAssertNotNil(memo.get("https://cdn.example/7.png"))
     }
+    #endif
 
     func testMultipartBodyLengthMatchesWrittenBytes() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -157,6 +159,7 @@ final class NativeCapabilitiesParityTests: XCTestCase {
         XCTAssertTrue(PamActiveRoute.matches(rules, [:]))
     }
 
+    #if PAM_OPTION_CONVERSATION
     func testPushRenderingRuleSuppressedForOpenConversation() throws {
         try PamPushRendering.register(#"""
         {"type":"message","kind":1,"field":"type",
@@ -171,6 +174,19 @@ final class NativeCapabilitiesParityTests: XCTestCase {
         XCTAssertFalse(PamPushRendering.render(id: "p2", title: "", body: "", dataJson: #"{"type":"other"}"#))
         XCTAssertThrowsError(try PamPushRendering.register(#"{"type":"","kind":1}"#))
     }
+    #else
+    func testConversationRulesNeedTheConversationOption() {
+        XCTAssertThrowsError(try PamPushRendering.register(#"""
+        {"type":"message","kind":1,"field":"type",
+         "conversation":{"key":"{chat}"},"message":{"text":"{text}","sender":"{senderName}"}}
+        """#))
+        XCTAssertThrowsError(try PamPushRendering.register(#"{"type":"message","kind":3,"conversation":{"key":"{chat}"}}"#))
+        XCTAssertThrowsError(try PamPushRendering.register(#"{"type":"5","kind":2,"title":"t","reply":{"label":"R"},"category":{"identifier":"C"}}"#))
+        XCTAssertThrowsError(try PamPushRendering.register(#"{"type":"5","kind":2,"title":"t","markRead":{"label":"M"}}"#))
+        XCTAssertNoThrow(try PamPushRendering.register(#"{"type":"5","kind":2,"title":"t","reply":null,"markRead":null,"replyFailures":null}"#))
+        XCTAssertEqual(PamNotificationCategories.plan([["type": "5", "reply": ["label": "R"], "actions": [["id": "ok"]], "category": ["identifier": "C"]]]), ["C": ["pam.button.ok"]])
+    }
+    #endif
 
     func testPushTimestampsAcceptSecondsMillisAndIso() {
         XCTAssertEqual(PamPushRendering.timestamp("1700000000"), 1_700_000_000_000)
@@ -178,6 +194,7 @@ final class NativeCapabilitiesParityTests: XCTestCase {
         XCTAssertEqual(PamPushRendering.timestamp("2023-11-14T22:13:20Z"), 1_700_000_000_000)
     }
 
+    #if PAM_OPTION_CONVERSATION
     func testReplyFailuresResolveStatusesServerMessagesAndOffline() {
         let config: [String: Any] = [
             "offline": ["text": "Sem conexão.", "retry": true, "keepReply": true, "serverMessage": false],
@@ -191,10 +208,12 @@ final class NativeCapabilitiesParityTests: XCTestCase {
         XCTAssertEqual(PamReplyFailure.resolve(config, status: 401, message: "x"), PamReplyFailure(text: "Sua sessão expirou.", retry: false, keepReply: false))
         XCTAssertEqual(PamReplyFailure.resolve(config, status: 422, message: "Aguarde 10 s."), PamReplyFailure(text: "Aguarde 10 s.", retry: true, keepReply: true))
         XCTAssertEqual(PamReplyFailure.resolve(config, status: 503, message: nil).text, "O servidor não respondeu.")
-        let id = Int64(PamReplyFailure.createActionId(now: 1_700_000_000_000))!
+        let id = Int64(PamNotificationActions.createActionId(now: 1_700_000_000_000))!
         XCTAssertTrue((1_700_000_000_000_000...1_700_000_000_000_999).contains(id))
     }
+    #endif
 
+    #if PAM_OPTION_CONVERSATION
     func testRuleCategoriesAndMostSpecificMatch() {
         let message: [String: Any] = [
             "type": "1", "field": "chat_type",
@@ -219,7 +238,9 @@ final class NativeCapabilitiesParityTests: XCTestCase {
         XCTAssertNil(PamPushRendering.select(rules, data: ["type": 5, "system_event": "post_collaboration_invite"])?["where"])
         XCTAssertNil(PamPushRendering.select(rules, data: ["type": "5", "system_event": "admin"])?["where"])
     }
+    #endif
 
+    #if PAM_OPTION_CONVERSATION
     func testConversationHistoryMergesByIdAndKeepsLatest() throws {
         let first = try PamConversationSpec.from([
             "key": "c-1",
@@ -243,13 +264,16 @@ final class NativeCapabilitiesParityTests: XCTestCase {
         XCTAssertEqual(merged.replyLabel, "Responder")
         XCTAssertThrowsError(try PamConversationSpec.from(["key": "bad key!"]))
     }
+    #endif
 
+    #if PAM_OPTION_CONVERSATION
     func testCategoryIdentifierIsStablePerLabelPair() {
         let a = PamConversationNotifications.categoryIdentifier(replyLabel: "Responder", markReadLabel: "Lida")
         XCTAssertEqual(a, PamConversationNotifications.categoryIdentifier(replyLabel: "Responder", markReadLabel: "Lida"))
         XCTAssertNotEqual(a, PamConversationNotifications.categoryIdentifier(replyLabel: "Reply", markReadLabel: "Lida"))
         XCTAssertEqual(PamConversationNotifications.categoryIdentifier(replyLabel: "", markReadLabel: ""), "")
     }
+    #endif
 
     func testActionQueueDeliversQueuedEventsInOrder() {
         PamNotificationActions.report(type: 1, key: "c-1", text: "oi", dataJson: "{}", deepLink: "", status: 200)

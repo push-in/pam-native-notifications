@@ -3,7 +3,7 @@
     "version": 1,
     "protocol": 1,
     "pamNative": {
-        "minimum": "1.54.16",
+        "minimum": "1.58.0",
         "maximumExclusive": "2.0.0"
     },
     "php": {
@@ -37,6 +37,20 @@
         "usageDescriptions": {},
         "entitlements": "ios/PamNativeNotifications.entitlements",
         "infoPlist": "ios/Info.plist"
+    },
+    "options": {
+        "configKey": "notifications",
+        "flags": {
+            "conversation": {
+                "description": "Conversation notifications with inline reply and mark-as-read (messaging apps only).",
+                "android": {
+                    "manifest": "android/src/conversation/AndroidManifest.xml"
+                },
+                "ios": {
+                    "infoPlist": "ios/conversation/Info.plist"
+                }
+            }
+        }
     },
     "idl": "pam-native.idl.json",
     "modules": [

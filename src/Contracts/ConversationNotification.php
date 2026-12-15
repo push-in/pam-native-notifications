@@ -17,6 +17,11 @@ use function strlen;
 /**
  * Android MessagingStyle conversation notification with inline reply.
  *
+ * Opt-in: needs "plugins": {"notifications": {"conversation": true}} in
+ * pam-native.json, so apps without messaging ship no messaging code or iOS
+ * intent declaration (App Review guideline 2.5.19). Without it show() and
+ * Notifications::cancelGroup() fail.
+ *
  *     Notifications::conversation('chat:42')
  *         ->title('Weekend trip')->group()
  *         ->message(Person::make('Ana', $avatarUrl), 'See you there?', $sentAtMs)
