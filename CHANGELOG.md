@@ -4,6 +4,15 @@
 
 ### Changed
 
+- **The plugin asks PAM Native for Firebase Cloud Messaging**
+  (`android.firebaseMessaging` and `ios.firebaseMessaging`; push-in/pam-team#739).
+  From PAM Native 1.59.0 a Firebase client file (`google-services.json`,
+  `GoogleService-Info.plist`) no longer adds FCM by itself, so an app that uses
+  Firebase only for Analytics or Remote Config gets no push permission, service
+  or entitlement. With this plugin, FCM pushes and tokens work as before.
+  Requires PAM Native 1.59.0, which refuses older versions of this plugin; update
+  both together (`pam composer update pushinbr/pam-native
+  pushinbr/pam-native-notifications`).
 - **Conversations are opt-in** (push-in/pam-team#734). An app built with only
   push notifications was rejected by App Review under guideline 2.5.19 ("hidden
   features: messaging"): every app got the conversation code, the `Intents`

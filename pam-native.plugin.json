@@ -3,7 +3,7 @@
     "version": 1,
     "protocol": 1,
     "pamNative": {
-        "minimum": "1.58.0",
+        "minimum": "1.59.0",
         "maximumExclusive": "2.0.0"
     },
     "php": {
@@ -22,7 +22,8 @@
             "android/src/main/kotlin"
         ],
         "manifest": "android/src/main/AndroidManifest.xml",
-        "consumerRules": "android/consumer-rules.pro"
+        "consumerRules": "android/consumer-rules.pro",
+        "firebaseMessaging": true
     },
     "ios": {
         "minimumVersion": "15.0",
@@ -36,7 +37,8 @@
         ],
         "usageDescriptions": {},
         "entitlements": "ios/PamNativeNotifications.entitlements",
-        "infoPlist": "ios/Info.plist"
+        "infoPlist": "ios/Info.plist",
+        "firebaseMessaging": true
     },
     "options": {
         "configKey": "notifications",

@@ -203,6 +203,7 @@ push rendered with the app closed writes nothing to disk. Call
 | --- | --- |
 | Android | `android.permission.POST_NOTIFICATIONS` |
 | iOS | `aps-environment` entitlement (Push Notifications capability); `UIBackgroundModes`: `remote-notification` (data-only pushes); no usage description, notification authorization is requested at runtime |
+| Android and iOS, with the app's Firebase client file | Firebase Cloud Messaging, which the plugin asks the core for (`firebaseMessaging`): `firebase-messaging`, its service and the C2DM receiver on Android; `FirebaseMessaging` and the FCM token bridge on iOS (unless the app sets `"ios": {"firebaseMessaging": false}`). Without this plugin, PAM Native 1.59.0 adds no push to an app with Firebase |
 | iOS, `conversation` option only | `NSUserActivityTypes`: `INSendMessageIntent` (communication notifications) |
 | Android, `conversation` option only | `<meta-data android:name="dev.pam.notifications.conversation">`; no permission |
 
