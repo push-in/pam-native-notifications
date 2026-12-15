@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.3.0 - 2026-12-15
+
 ### Changed
 
 - **Conversations are opt-in** (push-in/pam-team#734). An app built with only
