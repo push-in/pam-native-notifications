@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.2.3 - 2026-12-16
+
 ### Fixed
 
 - iOS: push messages and notification actions keep reaching PHP after a reload
