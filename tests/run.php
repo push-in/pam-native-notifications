@@ -8,6 +8,7 @@ $provider->register();
 $provider->boot();
 require __DIR__.'/core-compat.php';
 require __DIR__.'/launch-notification.php';
+require __DIR__.'/listener-superseded.php';
 require __DIR__.'/push-token-registration.php';
 require __DIR__.'/ios-entitlements.php';
 require __DIR__.'/conversation-option.php';
