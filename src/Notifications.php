@@ -86,6 +86,10 @@ final class Notifications
             if (!isset(self::$actionSubscriptions[$subscription])) {
                 return;
             }
+            if ($result->status === ModuleResultStatus::Failure && $result->payload === 'superseded') {
+                // A newer wait replaced this one and receives the next event.
+                return;
+            }
             if ($result->status === ModuleResultStatus::Failure) {
                 unset(self::$actionSubscriptions[$subscription]);
 

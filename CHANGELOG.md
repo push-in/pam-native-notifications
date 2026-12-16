@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+## 0.2.3 - 2026-12-16
+
+### Fixed
+
+- iOS: push messages and notification actions keep reaching PHP after a reload
+  (`App::reload()`, hot reload, crash recovery). A reload restarts PHP but not the
+  process, so the listener the new PHP request registered failed with "Only one
+  push listener can wait at a time" (or, for `Notifications::onAction()`, stopped
+  silently) and the next event went to the request that no longer exists. A new
+  wait now replaces the stale one, as in PAM Native's `Linking`; Android already
+  dropped the stale wait on reload.
+
 ## 0.2.2 - 2026-12-15
 
 ### Fixed

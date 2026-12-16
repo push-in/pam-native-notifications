@@ -526,22 +526,22 @@ final class PushTokenRegistry {
         callbacks.forEach { $0(.failure, Data(message.utf8)) }
     }
 
+    /// One listener waits at a time. A new wait supersedes a stale one (a PHP
+    /// request that a reload replaced while its wait was armed): the stale
+    /// waiter ends with "superseded", which PHP ignores.
     func nextEvent(completion: @escaping ModuleCompletion) {
         lock.lock()
-        if !events.isEmpty {
-            let payload = events.removeFirst()
+        let superseded = eventWaiter
+        eventWaiter = nil
+        let payload = events.isEmpty ? nil : events.removeFirst()
+        if let payload {
             launchDeliveredLocked(payload)
-            lock.unlock()
-            completion(.success, payload)
-            return
+        } else {
+            eventWaiter = completion
         }
-        guard eventWaiter == nil else {
-            lock.unlock()
-            completion(.failure, Data("Only one push listener can wait at a time".utf8))
-            return
-        }
-        eventWaiter = completion
         lock.unlock()
+        superseded?(.failure, Data("superseded".utf8))
+        if let payload { completion(.success, payload) }
     }
 
     typealias PushFields = (id: String, title: String, body: String, dataJson: String, deepLink: String)
