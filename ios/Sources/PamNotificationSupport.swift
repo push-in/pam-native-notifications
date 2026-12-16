@@ -231,23 +231,21 @@ public enum PamNotificationActions {
         String(now * 1_000 + Int64.random(in: 0..<1_000))
     }
 
+    /// A new wait supersedes a stale one, as in `PushTokenRegistry.nextEvent`.
     static func next(_ completion: @escaping ModuleCompletion) {
         lock.lock()
-        guard waiter == nil else {
-            lock.unlock()
-            completion(.failure, Data("Only one notification action listener can wait at a time".utf8))
-            return
-        }
+        let superseded = waiter
+        waiter = nil
         var queue = storedLocked()
-        if queue.isEmpty {
+        let event = queue.isEmpty ? nil : queue.removeFirst()
+        if event == nil {
             waiter = completion
-            lock.unlock()
-            return
+        } else {
+            persistLocked(queue)
         }
-        let event = queue.removeFirst()
-        persistLocked(queue)
         lock.unlock()
-        completion(.success, event)
+        superseded?(.failure, Data("superseded".utf8))
+        if let event { completion(.success, event) }
     }
 
     static func close(_ message: String) {

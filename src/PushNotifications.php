@@ -225,6 +225,10 @@ final class PushNotifications
             if (!isset(self::$subscriptions[$subscription])) {
                 return;
             }
+            if ($result->status === ModuleResultStatus::Failure && $result->payload === 'superseded') {
+                // A newer wait replaced this one and receives the next event.
+                return;
+            }
             if ($result->status === ModuleResultStatus::Failure) {
                 unset(self::$subscriptions[$subscription]);
                 throw new RuntimeException($result->payload);
