@@ -133,6 +133,24 @@ options only reach new installs (or a new channel id). The Android small icon
 is the host drawable `pam_notification_icon` when present, else the app's
 `android.icon.monochrome` layer cropped to its central 88 dp, else `pam_icon`.
 
+| Method | Android | iOS |
+| --- | --- | --- |
+| `image()` | `BigPictureStyle`; without it the body expands as big text | Image attachment: thumbnail in the banner, full image when expanded |
+| `largeIcon()` | Large icon, drawn as a circle | Ignored (only communication notifications, the `conversation` option, show a sender image) |
+| `color()` | Accent of the small icon, the actions and the channel lights | Ignored (the system draws the app icon) |
+| `channel()` options | Applied when the channel is created | Ignored (iOS has no channels) |
+| `suppressInForeground()` | Pushes the plugin renders | Pushes the plugin renders (data-only); see below |
+
+Images are HTTPS (HTTP only in debug builds) or a file in the app's private
+`pam-files`, up to 2 MiB (PNG, JPEG, GIF or HEIC on iOS). One that does not
+load within a few seconds is skipped and the notification is shown without it.
+
+Suppression applies to the pushes this plugin renders: data-only pushes on iOS
+(`content-available: 1`, no `alert`), and FCM data messages on Android. An APNs
+push with an `alert` is shown by iOS itself, and while the app is open the PAM
+Native host presents it as a banner, so send data-only pushes for anything a
+rule should be able to suppress.
+
 ### One notification per subject, alerting once
 
 ```php

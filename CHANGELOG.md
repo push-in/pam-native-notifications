@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+### Added
+
+- iOS: `PushRenderingRule::image()` shows the picture as an image attachment of
+  the rendered notification (thumbnail in the banner, full image when expanded),
+  the counterpart of Android's `BigPictureStyle` (push-in/pam-team#37). HTTPS
+  (HTTP only in debug builds) or a private `pam-files` image, PNG, JPEG, GIF or
+  HEIC up to 2 MiB, detected from the bytes; a download stops past 2 MiB, on a
+  redirect to anything but HTTPS, or after about 4 seconds, and the notification
+  is shown without the image.
+
+### Documentation
+
+- README: what `image()`, `largeIcon()`, `color()`, the `channel()` options and
+  `suppressInForeground()` do on each platform. `largeIcon()`, `color()` and the
+  channel options are Android-only; suppression covers the pushes the plugin
+  renders, not APNs alert pushes.
+
+### Tests
+
+- `PresentationRobolectricTest`: accent color, large icon, big picture (and the
+  big-text fallback when the image is missing), channel options only on channel
+  creation, and foreground suppression, on the notification Android posts.
+
 ## 0.3.2 - 2026-12-16
 
 ### Fixed
