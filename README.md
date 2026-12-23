@@ -223,6 +223,7 @@ push rendered with the app closed writes nothing to disk. Call
 | Android | `android.permission.RECEIVE_BOOT_COMPLETED`: arm the pending `Notifications::schedule()` alarms again after a restart, and resume the push-token registration job |
 | Android | `android.permission.INTERNET`, `android.permission.ACCESS_NETWORK_STATE`: Firebase push and the native push-token and action endpoints |
 | iOS | `aps-environment` entitlement (Push Notifications capability); `UIBackgroundModes`: `remote-notification` (data-only pushes); no usage description, notification authorization is requested at runtime |
+| Android and iOS, with the app's Firebase client file | Firebase Cloud Messaging, which the plugin asks the core for (`firebaseMessaging`): `firebase-messaging`, its service and the C2DM receiver on Android; `FirebaseMessaging` and the FCM token bridge on iOS (unless the app sets `"ios": {"firebaseMessaging": false}`). Without this plugin, PAM Native 1.60.0 adds no push to an app with Firebase |
 | iOS, `conversation` option only | `NSUserActivityTypes`: `INSendMessageIntent` (communication notifications) |
 | Android, `conversation` option only | `<meta-data android:name="dev.pam.notifications.conversation">`; no permission |
 
@@ -321,6 +322,20 @@ and leaves durable retry state; worker threads expire when idle.
 
 <a id="upgrading"></a>
 ## Upgrading
+
+<a id="to-040"></a>
+### To 0.4.0
+
+The plugin needs PAM Native 1.60.0, which refuses older versions of this plugin.
+Update both together:
+
+```bash
+pam composer require -W pushinbr/pam-native:^1.60 pushinbr/pam-native-notifications:^0.4
+```
+
+`composer update` alone stays on the old pair, because `^0.3` excludes 0.4. Pushes
+and tokens work as before: the plugin now asks PAM Native for Firebase Cloud
+Messaging, which a Firebase client file alone no longer adds.
 
 <a id="to-030"></a>
 ### To 0.3.0
