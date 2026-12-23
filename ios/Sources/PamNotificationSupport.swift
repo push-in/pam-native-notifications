@@ -255,10 +255,18 @@ enum PamNotificationPicture {
         #endif
     }
 
+    /// GET of a remote image (also used for conversation avatars): nil for a
+    /// URL `allowed` refuses, past `limit` bytes, on a non-2xx status, on a
+    /// refused redirect or after about 4 seconds. Ephemeral session: the app's
+    /// cookies and credentials are never sent to the image host.
+    static func fetch(_ source: String, limit: Int = maxBytes) -> Data? {
+        guard let url = URL(string: source), allowed(url) else { return nil }
+        return PamBoundedDownload.fetch(url, limit: limit)
+    }
+
     private static func load(_ source: String) -> Data? {
         if source.hasPrefix("https://") || source.hasPrefix("http://") {
-            guard let url = URL(string: source), allowed(url) else { return nil }
-            return PamBoundedDownload.fetch(url, limit: maxBytes)
+            return fetch(source)
         }
         let root = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("pam-files")
