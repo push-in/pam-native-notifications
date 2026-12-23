@@ -205,6 +205,136 @@ private final class PamNoRedirects: NSObject, URLSessionTaskDelegate {
     }
 }
 
+/// Big picture of a notification() rule (PushRenderingRule::image()), loaded
+/// on the push rendering queue like the Android renderer: HTTPS (HTTP only in
+/// debug builds) or a file in the app's private `pam-files`, at most 2 MiB
+/// (the Android bound), PNG, JPEG, GIF or HEIC. An image that does not load in
+/// time is skipped and the notification is shown without it.
+enum PamNotificationPicture {
+    static let maxBytes = 2 * 1024 * 1024
+    static let identifier = "pam-picture"
+
+    static func attachment(_ source: String) -> UNNotificationAttachment? {
+        guard let data = load(source), let type = imageType(data) else { return nil }
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("pam-notification-pictures", isDirectory: true)
+        let file = directory.appendingPathComponent(UUID().uuidString).appendingPathExtension(type.fileExtension)
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try data.write(to: file, options: .atomic)
+            // On success UserNotifications moves the file into its own store.
+            return try UNNotificationAttachment(
+                identifier: identifier,
+                url: file,
+                options: [UNNotificationAttachmentOptionsTypeHintKey: type.uniformType]
+            )
+        } catch {
+            try? FileManager.default.removeItem(at: file)
+            return nil
+        }
+    }
+
+    /// Image format from the leading bytes; the URL's extension is not trusted.
+    static func imageType(_ data: Data) -> (uniformType: String, fileExtension: String)? {
+        let bytes = [UInt8](data.prefix(12))
+        if bytes.starts(with: [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]) { return ("public.png", "png") }
+        if bytes.starts(with: [0xFF, 0xD8, 0xFF]) { return ("public.jpeg", "jpg") }
+        if bytes.starts(with: Array("GIF8".utf8)) { return ("com.compuserve.gif", "gif") }
+        if bytes.count == 12, bytes[4..<8].elementsEqual("ftyp".utf8),
+           ["heic", "heix", "mif1", "msf1"].contains(String(decoding: bytes[8..<12], as: UTF8.self)) {
+            return ("public.heic", "heic")
+        }
+        return nil
+    }
+
+    static func allowed(_ url: URL) -> Bool {
+        guard url.host != nil, url.user == nil, let scheme = url.scheme?.lowercased() else { return false }
+        #if DEBUG
+        return scheme == "https" || scheme == "http"
+        #else
+        return scheme == "https"
+        #endif
+    }
+
+    private static func load(_ source: String) -> Data? {
+        if source.hasPrefix("https://") || source.hasPrefix("http://") {
+            guard let url = URL(string: source), allowed(url) else { return nil }
+            return PamBoundedDownload.fetch(url, limit: maxBytes)
+        }
+        let root = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("pam-files")
+        let path = source.hasPrefix("pam-file:///")
+            ? String(source.dropFirst("pam-file:///".count)).removingPercentEncoding ?? ""
+            : source
+        guard let url = try? PamPrivateFilePath.resolve(root: root, path: path),
+              let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size <= maxBytes else { return nil }
+        return try? Data(contentsOf: url)
+    }
+}
+
+/// One GET that gives up past `limit` bytes, on a non-2xx status, on a
+/// redirect PamNotificationPicture does not allow, or after about 4 seconds.
+private final class PamBoundedDownload: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+    private let limit: Int
+    private let result = PamBlockingResult<Data>()
+    // Only touched on the session's serial delegate queue.
+    private var buffer = Data()
+    private var rejected = false
+
+    private init(limit: Int) {
+        self.limit = limit
+    }
+
+    static func fetch(_ url: URL, limit: Int) -> Data? {
+        let download = PamBoundedDownload(limit: limit)
+        let session = URLSession(configuration: .ephemeral, delegate: download, delegateQueue: nil)
+        let task = session.dataTask(with: URLRequest(url: url, timeoutInterval: 2))
+        task.resume()
+        let data = download.result.wait(timeout: 4)
+        if data == nil { task.cancel() }
+        session.finishTasksAndInvalidate()
+        return data
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        dataTask: URLSessionDataTask,
+        didReceive response: URLResponse,
+        completionHandler: @escaping (URLSession.ResponseDisposition) -> Void
+    ) {
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200..<300).contains(status), response.expectedContentLength <= Int64(limit) else {
+            rejected = true
+            completionHandler(.cancel)
+            return
+        }
+        completionHandler(.allow)
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+        guard !rejected else { return }
+        guard buffer.count + data.count <= limit else {
+            rejected = true
+            dataTask.cancel()
+            return
+        }
+        buffer.append(data)
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest,
+        completionHandler: @escaping (URLRequest?) -> Void
+    ) {
+        completionHandler(request.url.map(PamNotificationPicture.allowed) == true ? request : nil)
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        result.resolve(error == nil && !rejected && !buffer.isEmpty ? buffer : nil)
+    }
+}
+
 struct PamNotificationError: LocalizedError {
     /// Conversations, inline reply and mark-as-read are compiled out (ADR 0022 option).
     static let conversationOff = "Needs \"plugins\": {\"notifications\": {\"conversation\": true}} in pam-native.json"
@@ -494,6 +624,12 @@ public enum PamPushRendering {
             let deepLink = text(rule["deepLink"])
             if !deepLink.isEmpty { userInfo["pam.deepLink"] = deepLink }
             content.userInfo = userInfo
+            // PushRenderingRule::image(): Android's BigPictureStyle is an image attachment here.
+            // color(), largeIcon() and the channel() options have no iOS counterpart.
+            let image = text((rule["style"] as? [String: Any])?["image"])
+            if !image.isEmpty, image.utf8.count <= 8_192, let attachment = PamNotificationPicture.attachment(image) {
+                content.attachments = [attachment]
+            }
             UNUserNotificationCenter.current().add(
                 UNNotificationRequest(identifier: "pam-push-\(id.isEmpty ? UUID().uuidString : id)", content: content, trigger: nil)
             )

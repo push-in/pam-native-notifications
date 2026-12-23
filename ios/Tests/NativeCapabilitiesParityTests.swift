@@ -1,4 +1,5 @@
 import XCTest
+import UIKit
 @testable import PamNativeNotifications
 @testable import PamNative
 
@@ -56,6 +57,31 @@ final class NativeCapabilitiesParityTests: XCTestCase {
         XCTAssertTrue(throttle.shouldReport(300_000))
         XCTAssertTrue(throttle.shouldReport(1_000_000))
         XCTAssertFalse(throttle.shouldReport(1_000_000))
+    }
+
+    /// PushRenderingRule::image() (push-in/pam-team#37): the image attachment that stands in for Android's BigPictureStyle.
+    func testPictureTypeComesFromTheBytesAndPrivateFilesBecomeAttachments() throws {
+        XCTAssertEqual(PamNotificationPicture.imageType(Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0]))?.uniformType, "public.png")
+        XCTAssertEqual(PamNotificationPicture.imageType(Data([0xFF, 0xD8, 0xFF, 0xE0]))?.uniformType, "public.jpeg")
+        XCTAssertEqual(PamNotificationPicture.imageType(Data([0, 0, 0, 0x18] + Array("ftypheic".utf8)))?.uniformType, "public.heic")
+        XCTAssertNil(PamNotificationPicture.imageType(Data("<svg/>".utf8)))
+        XCTAssertFalse(PamNotificationPicture.allowed(URL(string: "https://user@cdn.example/a.png")!))
+        XCTAssertFalse(PamNotificationPicture.allowed(URL(string: "file:///etc/hosts")!))
+
+        let root = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("pam-files")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let file = root.appendingPathComponent("pam-37-picture.png")
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 40, height: 20)).pngData { context in
+            UIColor.systemTeal.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 40, height: 20))
+        }
+        try image.write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let attachment = try XCTUnwrap(PamNotificationPicture.attachment("pam-file:///pam-37-picture.png"))
+        XCTAssertEqual(attachment.identifier, PamNotificationPicture.identifier)
+        XCTAssertNil(PamNotificationPicture.attachment("../pam-files/pam-37-picture.png"))
+        try Data(count: PamNotificationPicture.maxBytes + 1).write(to: file)
+        XCTAssertNil(PamNotificationPicture.attachment("pam-37-picture.png"))
     }
 
     func testTemplateRendersPushDataAndBuiltIns() {
