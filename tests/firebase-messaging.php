@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-// PAM Native 1.59.2 adds Firebase Cloud Messaging to an app only when a plugin asks for
+// PAM Native 1.60.0 adds Firebase Cloud Messaging to an app only when a plugin asks for
 // it (ADR 0034 of the PAM team): a Firebase client file alone just configures Firebase.
 // This plugin receives the pushes, so it asks on both platforms. Load it into a scratch
 // app with the installed PAM Native CLI and check what the core decides.
