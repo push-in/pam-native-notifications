@@ -323,6 +323,20 @@ and leaves durable retry state; worker threads expire when idle.
 <a id="upgrading"></a>
 ## Upgrading
 
+<a id="to-040"></a>
+### To 0.4.0
+
+The plugin needs PAM Native 1.60.0, which refuses older versions of this plugin.
+Update both together:
+
+```bash
+pam composer require -W pushinbr/pam-native:^1.60 pushinbr/pam-native-notifications:^0.4
+```
+
+`composer update` alone stays on the old pair, because `^0.3` excludes 0.4. Pushes
+and tokens work as before: the plugin now asks PAM Native for Firebase Cloud
+Messaging, which a Firebase client file alone no longer adds.
+
 <a id="to-030"></a>
 ### To 0.3.0
 
