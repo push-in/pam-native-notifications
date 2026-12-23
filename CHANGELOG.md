@@ -12,6 +12,14 @@
   redirect to anything but HTTPS, or after about 4 seconds, and the notification
   is shown without the image.
 
+### Security
+
+- iOS: the conversation avatar (`conversation` option) downloads like the
+  `image()` picture: HTTPS only in release builds (HTTP in debug, as on
+  Android), every redirect re-checked, an ephemeral session that never sends
+  the app's cookies, and the 2 MiB cap enforced while streaming instead of after
+  the whole body was in memory (push-in/pam-team#1049).
+
 ### Documentation
 
 - README: what `image()`, `largeIcon()`, `color()`, the `channel()` options and

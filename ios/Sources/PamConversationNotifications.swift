@@ -374,7 +374,8 @@ public enum PamConversationNotifications {
         return (try? content.updating(from: intent)) ?? content
     }
 
-    /// Avatar bytes from memory (recent downloads), the image disk cache, the private sandbox or HTTPS.
+    /// Avatar bytes from memory (recent downloads), the image disk cache, the private
+    /// sandbox or HTTPS (HTTP only in debug builds, like Android).
     static func avatar(_ source: String) -> Data? {
         guard !source.isEmpty else { return nil }
         if source.hasPrefix("https://") || source.hasPrefix("http://") {
@@ -385,15 +386,10 @@ public enum PamConversationNotifications {
                 PamAvatarMemo.shared.put(source, data)
                 return data
             }
-            guard let url = URL(string: source) else { return nil }
-            let downloaded = PamBlockingResult<Data>()
-            // Short bounds like the Android renderer: a slow avatar must not hold the push.
-            URLSession.shared.dataTask(with: URLRequest(url: url, timeoutInterval: 2)) { data, response, _ in
-                let ok = (200..<300).contains((response as? HTTPURLResponse)?.statusCode ?? 0)
-                downloaded.resolve(ok && (data?.count ?? 0) <= avatarBytes ? data : nil)
-            }.resume()
-            let data = downloaded.wait(timeout: 3)
-            if let data, !data.isEmpty { PamAvatarMemo.shared.put(source, data) }
+            // Same rules as the big picture: HTTPS only in release, redirects
+            // re-checked, no app cookies, size capped while streaming, short wait.
+            guard let data = PamNotificationPicture.fetch(source, limit: avatarBytes) else { return nil }
+            PamAvatarMemo.shared.put(source, data)
             return data
         }
         let root = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
