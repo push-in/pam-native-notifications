@@ -364,6 +364,7 @@ final class PushRenderingRule
      * Android channel of the notification. Channel settings are fixed by
      * Android once created: description, vibration and lights (in the
      * color() accent) only apply the first time the channel is created.
+     * iOS has no channels and ignores the id, the name and the options.
      */
     public function channel(string $id, string $name, string $description = '', bool $vibrate = false, bool $lights = false): self
     {
@@ -382,7 +383,10 @@ final class PushRenderingRule
         return $this;
     }
 
-    /** Android accent color (#RRGGBB) of the small icon, the actions and the channel lights. */
+    /**
+     * Android accent color (#RRGGBB) of the small icon, the actions and the
+     * channel lights. Ignored on iOS, where the system draws the app icon.
+     */
     public function color(string $hex): self
     {
         if (preg_match('/^#[0-9A-Fa-f]{6}$/D', $hex) !== 1) {
@@ -396,6 +400,8 @@ final class PushRenderingRule
     /**
      * Android large icon (an HTTPS or private-file image template, e.g. the
      * sender avatar), drawn as a circle. Missing or failing images are skipped.
+     * Ignored on iOS: only communication notifications (the conversation
+     * option) show a sender image there.
      */
     public function largeIcon(string $template): self
     {
@@ -405,9 +411,11 @@ final class PushRenderingRule
     }
 
     /**
-     * Android big picture of a notification() rule (HTTPS or private-file
-     * image template, e.g. the post thumbnail); without it the body expands
-     * as big text.
+     * Big picture of a notification() rule (HTTPS or private-file image
+     * template, e.g. the post thumbnail): BigPictureStyle on Android (without
+     * it the body expands as big text), an image attachment on iOS (thumbnail
+     * in the banner, full image when expanded). PNG, JPEG, GIF or HEIC up to
+     * 2 MiB; an image that fails to load is skipped, never the notification.
      */
     public function image(string $template): self
     {
