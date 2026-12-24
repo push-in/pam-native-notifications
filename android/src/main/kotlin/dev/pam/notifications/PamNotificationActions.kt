@@ -288,6 +288,13 @@ internal object NotificationTemplate {
     private val PLACEHOLDER = Regex("\\{([A-Za-z0-9_.:|-]{1,128})\\}")
     private const val CREDENTIAL = "credential:"
 
+    /** Placeholder names a template uses. */
+    fun names(template: String): List<String> = PLACEHOLDER.findAll(template).map { it.groupValues[1] }.toList()
+
+    /** Push data fields a `credential:` placeholder looks the account up in (empty for any other name). */
+    fun credentialFields(name: String): List<String> =
+        if (name.startsWith(CREDENTIAL)) name.removePrefix(CREDENTIAL).split('|') else emptyList()
+
     fun variables(dataJson: String): Map<String, String> {
         val data = runCatching { JSONObject(dataJson) }.getOrDefault(JSONObject())
         return buildMap {
@@ -386,6 +393,15 @@ internal object NotificationEndpoint {
         }
     }
 
+    /**
+     * True when a path segment of the rendered [url] is "." or "..": a push
+     * value there would send the request, and its token, to another route.
+     */
+    fun dotSegments(url: String): Boolean =
+        url.substringBefore('#').substringBefore('?').substringAfter("://").split('/').drop(1).any(DOT_SEGMENT::matches)
+
+    private val DOT_SEGMENT = Regex("(?:\\.|%2e){1,2}", RegexOption.IGNORE_CASE)
+
     /** HTTP status (0 when no response) and the error response's JSON `message`. */
     data class Result(val status: Int, val message: String?)
 
@@ -405,6 +421,7 @@ internal object NotificationEndpoint {
         val url = NotificationTemplate.render(endpoint.getString("url"), variables, context, NO_CREDENTIALS) {
             URLEncoder.encode(it, "UTF-8").replace("+", "%20")
         }
+        require(!dotSegments(url)) { "Invalid notification endpoint" }
         val uri = URI(url)
         require(uri.scheme == "https" || ((context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0 && uri.scheme == "http")) {
             "Notification endpoints require HTTPS"

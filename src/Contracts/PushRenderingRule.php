@@ -73,6 +73,9 @@ final class PushRenderingRule
     /** @var array{identifier: string, withoutReply: string}|null */
     private ?array $category = null;
 
+    /** @var array{endpoint: array<string, mixed>, key: string, sequence: string}|null */
+    private ?array $delivered = null;
+
     /** @var array<string, mixed> presentation extras: color, largeIcon, image, channel options */
     private array $style = [];
 
@@ -353,6 +356,54 @@ final class PushRenderingRule
         return $this;
     }
 
+    /**
+     * Delivery receipt: $endpoint is called natively, without PHP, once a push
+     * of this rule reaches the device, whether the app is open, in the
+     * background or stopped, and even when the notification is suppressed or
+     * the user turned notifications off. It never delays the notification.
+     *
+     * Receipts of the same $key (a template, e.g. '{user_id}:{chat_id}') are
+     * merged and only the highest $sequence (a template of a positive integer,
+     * e.g. '{message_sequence}') is sent; {sequence} is that value in the
+     * endpoint. Without them every push sends its own receipt.
+     *
+     *     ->deliveredEndpoint(
+     *         ActionEndpoint::post('https://api.example.com/chats/{chat_id}/delivered')
+     *             ->bearerFromCredential('user_id')
+     *             ->json(['up_to' => '{sequence}']),
+     *         key: '{user_id}:{chat_id}',
+     *         sequence: '{message_sequence}',
+     *     )
+     *
+     * Nothing is sent when a push data field the endpoint, key or sequence uses
+     * is missing or empty (the server decides per push whether it wants a
+     * receipt) or when the push's account has no credential on the device.
+     * No answer, 408, 425, 429 and 5xx are retried a limited number of times;
+     * any other status is final. The server must accept repeated receipts.
+     *
+     * Android: a one-off JobScheduler job that waits for the network. iOS: runs
+     * inside the background time of a `content-available` push only, so not for
+     * an app the user force-quit.
+     */
+    public function deliveredEndpoint(ActionEndpoint $endpoint, ?string $key = null, ?string $sequence = null): self
+    {
+        if (($key === null) !== ($sequence === null)) {
+            throw new InvalidArgumentException('Delivery receipts merge by key and sequence: pass both or neither.');
+        }
+        foreach ([$key, $sequence] as $template) {
+            if ($template !== null && (trim($template) === '' || strlen($template) > 1_024 || str_contains($template, '{credential:'))) {
+                throw new InvalidArgumentException('Delivery receipt keys and sequences must contain between 1 and 1024 bytes and no credential.');
+            }
+        }
+        $spec = $endpoint->toArray();
+        if (strlen(json_encode($spec, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)) > 8_192) {
+            throw new InvalidArgumentException('Delivery receipt endpoints are limited to 8 KiB.');
+        }
+        $this->delivered = ['endpoint' => $spec, 'key' => $key ?? '', 'sequence' => $sequence ?? ''];
+
+        return $this;
+    }
+
     public function importance(NotificationImportance $importance): self
     {
         $this->importance = $importance;
@@ -551,6 +602,7 @@ final class PushRenderingRule
             'alertOnce' => $this->alertOnce,
             'key' => $this->key,
             'subText' => $this->subText,
+            ...($this->delivered === null ? [] : ['delivered' => $this->delivered]),
         ];
     }
 

@@ -48,6 +48,7 @@ public object PamNotificationCredentials {
         val id = normalize(account)
         if (id.isEmpty()) return
         synchronized(lock) { preferences(context).edit(commit = true) { remove(slot(id)) } }
+        PamPushDelivery.credentialsChanged(context)
         PamPushTokenRegistration.credentialsChanged(context)
     }
 
@@ -64,6 +65,7 @@ public object PamNotificationCredentials {
                 entries.forEach { (key, value) -> putString(key, value) }
             }
         }
+        PamPushDelivery.credentialsChanged(context)
         PamPushTokenRegistration.credentialsChanged(context)
     }
 
@@ -79,6 +81,7 @@ public object PamNotificationCredentials {
 
     internal fun clear(context: Context) {
         synchronized(lock) { preferences(context).edit(commit = true) { clear() } }
+        PamPushDelivery.credentialsChanged(context)
         PamPushTokenRegistration.credentialsChanged(context)
     }
 
@@ -91,6 +94,10 @@ public object PamNotificationCredentials {
             String(sealer.open(Base64.decode(stored, Base64.NO_WRAP)), Charsets.UTF_8)
         }.getOrNull()?.takeIf(String::isNotEmpty)
     }
+
+    /** True when [account] is signed in on this device, without opening its token. */
+    internal fun has(context: Context, account: String): Boolean =
+        synchronized(lock) { preferences(context).contains(slot(normalize(account))) }
 
     internal fun normalize(account: String): String = account.trim().lowercase()
 

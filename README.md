@@ -309,6 +309,51 @@ pending token work before asking Firebase to delete its token. Empty accounts or
 missing credentials create no eligible work. A stopped job disconnects its request
 and leaves durable retry state; worker threads expire when idle.
 
+<a id="delivery-receipts"></a>
+### Delivery receipts
+
+A rule can tell your server that its push reached the device, even while the app is
+closed (the second tick of a messaging app). The plugin calls the endpoint natively,
+without PHP:
+
+```php
+PushRendering::forType('chat.message')
+    ->notification('{sender_name}', '{text}')
+    ->deliveredEndpoint(
+        ActionEndpoint::post('https://api.example.com/chats/{chat_id}/delivered')
+            ->bearerFromCredential('user_id')
+            ->json(['up_to' => '{sequence}']),
+        key: '{user_id}:{chat_id}',
+        sequence: '{message_sequence}',
+    )
+    ->register();
+```
+
+- It is sent whether the app is open, in the background or stopped, and also when the
+  notification is suppressed or the user turned notifications off. The notification
+  never waits for it.
+- Receipts with the same `key` are merged: only the highest `sequence` goes out, as
+  `{sequence}`. Without both, every push sends its own receipt.
+- Nothing is sent when the push lacks a data field the endpoint, key or sequence uses,
+  so the server chooses per push whether it wants a receipt. Nothing is sent either
+  when the push's account has no `NotificationCredentials` token on the device, and
+  removing that token (sign-out) also drops the receipts the account still had queued.
+- A push value that would turn a whole URL segment into `.` or `..` is refused, here
+  and in every other notification endpoint.
+- No answer, HTTP 408, 425, 429 and 5xx are retried; any other status is final. The
+  same receipt can arrive twice, so the endpoint must be idempotent.
+- A receipt means "reached the device", not "read". If your server derives presence
+  from API traffic, leave this endpoint out of it.
+
+| | Android | iOS |
+| --- | --- | --- |
+| When | Every Firebase data message | Only pushes with `content-available: 1` |
+| How | One JobScheduler job (expedited on Android 12+) that waits for the network and survives the process and a restart; at most 6 attempts in 24 hours, 128 receipts queued. The queue holds only the fields the endpoint uses, never a token | Inside the background time of the push, with one retry; nothing is stored |
+| Not covered | An app stopped with "Force stop" | An app the user swiped away, and pushes iOS chooses not to wake the app for |
+
+On iOS, `content-available` also launches the app, PHP included, in the background when
+it is not in memory. Check what your app does at boot before adding it to every push.
+
 <a id="capabilities"></a>
 ## <picture><img src=".github/assets/icons/bell.svg" width="22" height="22" alt=""></picture> Capabilities
 
@@ -317,11 +362,22 @@ and leaves durable retry state; worker threads expire when idle.
 - `PushNotifications::register()` / `unregister()` / `listen()` / `listenAndRoute()`: FCM and APNs tokens (`PushProvider::Fcm`, `Apns`) and `Received` / `Opened` push events
 - `PushNotifications::takeLaunchNotification()`: the tap that cold-started the app, read synchronously once per process and never redelivered by `listen()`
 - `Contracts\PushRendering`: Android rules that render Firebase data-only pushes natively while PHP is suspended or not running, with reply and mark-as-read endpoints (`conversation` option) and route-based suppression
+- `PushRenderingRule::deliveredEndpoint()`: native delivery receipt when a push reaches the device (see [Delivery receipts](#delivery-receipts))
 - `Contracts\NotificationCredentials`: per-account tokens for action endpoints, sealed with an Android Keystore AES-GCM key or kept in the iOS Keychain (this device only, after first unlock)
 - Background push rendering is bounded to one worker and 64 queued messages; idle workers are released
 
 <a id="upgrading"></a>
 ## Upgrading
+
+<a id="to-050"></a>
+### To 0.5.0
+
+```bash
+pam composer require pushinbr/pam-native-notifications:^0.5
+```
+
+No code changes. On iOS, a push with both an APNs `alert` and `content-available: 1`
+is no longer posted a second time by its rule.
 
 <a id="to-040"></a>
 ### To 0.4.0
@@ -390,8 +446,9 @@ cd android
   lint testDebugUnitTest connectedDebugAndroidTest
 ```
 
-`testDebugUnitTest` includes two Robolectric suites that run the launch path
-end to end without a device: `ForgedLaunchRobolectricTest` starts the exported
+`PushDeliveryRobolectricTest` covers delivery receipts, from the stored push to the
+HTTP request of the job. Two more Robolectric suites run the launch path end to end
+without a device: `ForgedLaunchRobolectricTest` starts the exported
 launcher with forged notification-open extras, running and cold, and checks
 that the stored token reaches no endpoint and nothing reaches PHP;
 `SignedLaunchRobolectricControlTest` checks that a launch the plugin signed

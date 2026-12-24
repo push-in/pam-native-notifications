@@ -21,6 +21,8 @@ class BackgroundPushReceiver : BroadcastReceiver() {
                     if (runCatching { PamPushRendering.render(context, id, title, body, data) }.getOrDefault(false)) {
                         PamPushNotifications.reportRendered(id, title, body, data, link)
                     } else PamPushNotifications.reportReceived(id, title, body, data, link)
+                    // After the notification, so a receipt never delays it.
+                    PamPushDelivery.received(context, id, title, body, data)
                 } finally { pending.finish() }
             }
         } catch (_: java.util.concurrent.RejectedExecutionException) {

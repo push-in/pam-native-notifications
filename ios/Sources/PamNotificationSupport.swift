@@ -84,7 +84,8 @@ enum PamNotificationTemplate {
         }
     }
 
-    private static func names(_ template: String) -> [String] {
+    /// Placeholder names a template uses.
+    static func names(_ template: String) -> [String] {
         let source = template as NSString
         return placeholder.matches(in: template, range: NSRange(location: 0, length: source.length)).map {
             source.substring(with: $0.range(at: 1))
@@ -136,6 +137,16 @@ enum PamNotificationEndpoint {
         sendForResult(endpoint, variables: variables) { status, _ in completion(status) }
     }
 
+    /// True when a path segment of the rendered `url` is "." or "..": a push
+    /// value there would send the request, and its token, to another route.
+    static func hasDotSegments(_ url: String) -> Bool {
+        let path = url.prefix { $0 != "?" && $0 != "#" }
+        guard let authority = path.range(of: "://") else { return false }
+        return path[authority.upperBound...].split(separator: "/", omittingEmptySubsequences: false).dropFirst().contains { segment in
+            [".", ".."].contains(segment.lowercased().replacingOccurrences(of: "%2e", with: "."))
+        }
+    }
+
     /// HTTP status (0 without a response) and the error response's JSON `message`.
     static func sendForResult(_ endpoint: [String: Any], variables: [String: String], completion: @escaping (Int, String?) -> Void) {
         let resultCompletion = completion
@@ -148,7 +159,7 @@ enum PamNotificationEndpoint {
         let rendered = PamNotificationTemplate.render(template, variables, encode: {
             $0.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(CharacterSet(charactersIn: "-._~"))) ?? ""
         })
-        guard let url = URL(string: rendered), let scheme = url.scheme?.lowercased(), url.host != nil, url.user == nil else {
+        guard !hasDotSegments(rendered), let url = URL(string: rendered), let scheme = url.scheme?.lowercased(), url.host != nil, url.user == nil else {
             completion(0)
             return
         }
@@ -597,13 +608,27 @@ public enum PamPushRendering {
 
     /// Returns true when a rule rendered (or intentionally dismissed/suppressed) the push.
     public static func render(id: String, title: String, body: String, dataJson: String) -> Bool {
-        guard let data = try? JSONSerialization.jsonObject(with: Data(dataJson.utf8)) as? [String: Any] else { return false }
-        guard let rule = select(rules(), data: data) else { return false }
+        guard let (rule, variables) = match(id: id, title: title, body: body, dataJson: dataJson) else { return false }
+        return apply(rule, variables: variables, dataJson: dataJson, id: id)
+    }
+
+    /// A push with an APNs alert is already on screen: its rule may only
+    /// dismiss a conversation, never post the same message a second time.
+    static func renderDisplayed(id: String, title: String, body: String, dataJson: String) -> Bool {
+        guard let (rule, variables) = match(id: id, title: title, body: body, dataJson: dataJson),
+              (rule["kind"] as? NSNumber)?.intValue == kindDismiss else { return false }
+        return apply(rule, variables: variables, dataJson: dataJson, id: id)
+    }
+
+    /// The rule of a push and the values its templates see.
+    static func match(id: String, title: String, body: String, dataJson: String) -> (rule: [String: Any], variables: [String: String])? {
+        guard let data = try? JSONSerialization.jsonObject(with: Data(dataJson.utf8)) as? [String: Any],
+              let rule = select(rules(), data: data) else { return nil }
         var variables = PamNotificationTemplate.variables(dataJson)
         variables["_id"] = id
         variables["_title"] = title
         variables["_body"] = body
-        return apply(rule, variables: variables, dataJson: dataJson, id: id)
+        return (rule, variables)
     }
 
     private static func apply(_ rule: [String: Any], variables: [String: String], dataJson: String, id: String) -> Bool {
