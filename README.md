@@ -382,9 +382,10 @@ other credential, then shows the notification untouched.
   session, so it cannot answer for another account; have the server check that the
   device is still signed in to the account it sent the push to. The endpoint must be
   idempotent.
-- The address is compiled into the app: a push cannot change it. Only `https`,
-  redirects are refused, and nothing is stored or logged.
-- The notification waits for the answer for up to 5 seconds, because iOS may suspend the
+- The address is compiled into the app: a push cannot change it. Prepare fails when
+  `deliveryReceipts` is on and the address is missing, is not `https` or has a user or
+  password in it. Redirects are refused, and nothing is stored or logged.
+- The notification waits for the answer for up to 2 seconds, because iOS may suspend the
   extension once it is shown. Without an answer, or if the extension fails, iOS shows it
   anyway.
 - A push without the value, or an app without the option, behaves as before. With FCM,

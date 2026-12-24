@@ -43,12 +43,15 @@ final class NotificationServiceTests: XCTestCase {
 
     override func tearDown() { PamDeliveryReceipt.configuration = original }
 
-    private func stub(limit: TimeInterval = 5) {
+    /// nil: the limit the app ships with.
+    private func stub(limit: TimeInterval? = nil) {
         PamDeliveryReceipt.configuration = { [original] in
             let configuration = original()
             configuration.protocolClasses = [StubProtocol.self]
-            configuration.timeoutIntervalForRequest = limit
-            configuration.timeoutIntervalForResource = limit
+            if let limit {
+                configuration.timeoutIntervalForRequest = limit
+                configuration.timeoutIntervalForResource = limit
+            }
             return configuration
         }
     }
@@ -76,7 +79,9 @@ final class NotificationServiceTests: XCTestCase {
         let configuration = PamDeliveryReceipt.configuration()
         XCTAssertNil(configuration.urlCache)
         XCTAssertFalse(configuration.httpShouldSetCookies)
-        XCTAssertEqual(configuration.timeoutIntervalForResource, PamDeliveryReceipt.limit)
+        XCTAssertEqual(PamDeliveryReceipt.limit, 2)
+        XCTAssertEqual(configuration.timeoutIntervalForRequest, 2)
+        XCTAssertEqual(configuration.timeoutIntervalForResource, 2)
     }
 
     func testARedirectIsNotFollowed() {
@@ -113,10 +118,31 @@ final class NotificationServiceTests: XCTestCase {
                 shown.fulfill()
             }
             if expire { service.serviceExtensionTimeWillExpire() }
-            wait(for: [shown], timeout: 5)
+            wait(for: [shown], timeout: 25)
             service.serviceExtensionTimeWillExpire()
         }
         XCTAssertEqual(StubProtocol.bodies.first, Data(#"{"receipt":"sealed"}"#.utf8))
+    }
+
+    /// Also when URLSession itself would wait longer.
+    func testAServerThatNeverAnswersDelaysTheNotificationForTwoSeconds() {
+        stub(limit: 30)
+        StubProtocol.answer = { _ in nil }
+        let service = NotificationService()
+        service.info = info
+        let content = UNMutableNotificationContent()
+        content.userInfo = push
+        let shown = expectation(description: "shown")
+        shown.assertForOverFulfill = true
+        let start = Date()
+        var waited: TimeInterval = 0
+        service.didReceive(UNNotificationRequest(identifier: "slow", content: content, trigger: nil)) { _ in
+            waited = Date().timeIntervalSince(start)
+            shown.fulfill()
+        }
+        // Room for a Mac that dozes off meanwhile, still short of the session's 30 seconds.
+        wait(for: [shown], timeout: 25)
+        XCTAssertGreaterThan(waited, 1.5)
     }
 
     func testAPushWithoutAReceiptIsShownAtOnce() {

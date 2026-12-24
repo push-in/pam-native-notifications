@@ -21,14 +21,22 @@ final class NotificationService: UNNotificationServiceExtension {
             contentHandler(content)
             return
         }
-        let session = URLSession(configuration: PamDeliveryReceipt.configuration(), delegate: PamReceiptNoRedirects(), delegateQueue: nil)
         lock.lock()
         show = { contentHandler(content) }
-        self.session = session
         lock.unlock()
+        // The limit counts from here, whatever URLSession does with its own timeouts.
+        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + PamDeliveryReceipt.limit) { self.finish() }
+        let session = URLSession(configuration: PamDeliveryReceipt.configuration(), delegate: PamReceiptNoRedirects(), delegateQueue: nil)
+        // Created before `finish` can see the session: an invalidated one refuses new tasks.
+        let task = session.dataTask(with: delivery) { _, _, _ in self.finish() }
+        lock.lock()
+        let waiting = show != nil
+        if waiting { self.session = session }
+        lock.unlock()
+        guard waiting else { return session.invalidateAndCancel() }
         // iOS may suspend the extension as soon as the notification is handed
         // back, so it waits for the answer, whatever it is, within the limit.
-        session.dataTask(with: delivery) { _, _, _ in self.finish() }.resume()
+        task.resume()
         session.finishTasksAndInvalidate()
     }
 
@@ -55,7 +63,7 @@ enum PamDeliveryReceipt {
     /// `plugins.notifications.deliveryReceiptUrl` of pam-native.json.
     static let addressKey = "PamDeliveryReceiptURL"
     /// The longest a notification waits for the receipt.
-    static let limit: TimeInterval = 5
+    static let limit: TimeInterval = 2
     private static let maxLength = 1_024
 
     /// The request for this push, or nil when it asks for none. The push only

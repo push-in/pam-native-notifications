@@ -54,6 +54,9 @@
             },
             "deliveryReceipts": {
                 "description": "iOS Notification Service Extension that returns the receipt of a push to deliveryReceiptUrl, with the app closed too.",
+                "requires": [
+                    "deliveryReceiptUrl"
+                ],
                 "ios": {
                     "extensions": [
                         {

@@ -19,7 +19,31 @@ $assert(count($extensions) === 1 && $extensions[0]['kind'] === 3 && $extensions[
 $assert($extensions[0]['entitlements'] === null, 'the extension has no App Group, keychain group or other capability');
 $fields = $plugin->fieldValues($app('{"deliveryReceipts":true,"deliveryReceiptUrl":"https://api.example.com/push/delivered"}'));
 $assert(count($fields) === 1 && $fields[0]['plist_key'] === 'PamDeliveryReceiptURL' && $fields[0]['value'] === 'https://api.example.com/push/delivered', 'the address is compiled into the app');
-$assert($plugin->fieldValues($app('{}')) === [], 'the address is optional');
+$assert($plugin->fieldValues($app('{}')) === [], 'an app without the option needs no address');
+
+// What prepare says about pam-native.json, before anything is built.
+$prepare = static function (string $config) use ($plugin, $app): ?string {
+    try {
+        (new ReflectionMethod(Plugin::class, 'validateConfig'))->invoke(null, $app($config), [$plugin]);
+    } catch (Pam\Native\Cli\Failure $failure) {
+        return $failure->getMessage();
+    }
+
+    return null;
+};
+$address = 'pam-native.json plugins.notifications.deliveryReceiptUrl';
+foreach ([
+    '{}' => null,
+    '{"deliveryReceipts":false}' => null,
+    '{"deliveryReceipts":true,"deliveryReceiptUrl":"https://api.example.com/push/delivered"}' => null,
+    '{"deliveryReceipts":true}' => $address.' is required by plugin pushinbr/pam-native-notifications when deliveryReceipts is true (Address that receives the receipts of deliveryReceipts.)',
+    '{"deliveryReceipts":true,"deliveryReceiptUrl":""}' => $address.' must be an https:// URL without user or password, of at most 4096 bytes',
+    '{"deliveryReceipts":true,"deliveryReceiptUrl":"http://api.example.com/push/delivered"}' => $address.' must be an https:// URL without user or password, of at most 4096 bytes',
+    '{"deliveryReceipts":true,"deliveryReceiptUrl":"https://user:secret@api.example.com/push/delivered"}' => $address.' must be an https:// URL without user or password, of at most 4096 bytes',
+    '{"deliveryReceipts":true,"deliveryReceiptUrl":"https://user@api.example.com/push/delivered"}' => $address.' must be an https:// URL without user or password, of at most 4096 bytes',
+] as $config => $message) {
+    $assert($prepare($config) === $message, 'prepare with '.$config.': '.($prepare($config) ?? 'accepted'));
+}
 
 $swift = (string) file_get_contents($root.'/ios/NotificationService/NotificationService.swift');
 $assert(str_contains($swift, 'static let addressKey = "PamDeliveryReceiptURL"') && str_contains($swift, 'static let payloadKey = "pam_delivery_receipt"'), 'the extension reads the documented keys');
