@@ -27,7 +27,7 @@ pam composer require pushinbr/pam-native-notifications
 pam doctor --fix
 ```
 
-Requires `pushinbr/pam-native` 1.58 or newer. New to PAM? Create a project with `pam init my-app --template native` (see the [PAM Native overview](https://pamphp.com/native/overview/)).
+Requires `pushinbr/pam-native` 1.61 or newer. New to PAM? Create a project with `pam init my-app --template native` (see the [PAM Native overview](https://pamphp.com/native/overview/)).
 
 Conversation notifications (inline reply, mark-as-read) are opt-in. Turn them on
 only in an app that offers messaging, in `pam-native.json`:
@@ -353,6 +353,46 @@ PushRendering::forType('chat.message')
 
 On iOS, `content-available` also launches the app, PHP included, in the background when
 it is not in memory. Check what your app does at boot before adding it to every push.
+For pushes that show an alert, prefer the extension below.
+
+<a id="receipts-with-the-app-closed-on-ios"></a>
+#### With the app closed on iOS
+
+The `deliveryReceipts` option adds a Notification Service Extension. iOS runs it for
+every push with an alert and `mutable-content: 1`, whatever the state of the app, and it
+returns a receipt your server put in that push:
+
+```json
+{ "plugins": { "notifications": {
+    "deliveryReceipts": true,
+    "deliveryReceiptUrl": "https://api.example.com/push/delivered"
+} } }
+```
+
+```json
+{ "aps": { "alert": { "title": "Alice", "body": "Hello" }, "mutable-content": 1 },
+  "pam_delivery_receipt": "<opaque value, up to 1024 bytes>" }
+```
+
+The extension sends `POST deliveryReceiptUrl` with `{"receipt": "<that value>"}` and no
+other credential, then shows the notification untouched.
+
+- **Make the receipt its own credential.** Seal or sign who, what and until when it is
+  valid, so that it can only mark that push as delivered. It never uses the app's
+  session, so it cannot answer for another account; have the server check that the
+  device is still signed in to the account it sent the push to. The endpoint must be
+  idempotent.
+- The address is compiled into the app: a push cannot change it. Prepare fails when
+  `deliveryReceipts` is on and the address is missing, is not `https` or has a user or
+  password in it. Redirects are refused, and nothing is stored or logged.
+- The notification waits for the answer for up to 2 seconds, because iOS may suspend the
+  extension once it is shown. Without an answer, or if the extension fails, iOS shows it
+  anyway.
+- A push without the value, or an app without the option, behaves as before. With FCM,
+  put the value in `apns.payload`, so Android devices do not receive it.
+- iOS does not run it when the user turned the app's notifications off.
+- The app needs one more App ID, `<bundle id>.notification-service`, with a
+  provisioning profile and no capabilities.
 
 <a id="capabilities"></a>
 ## <picture><img src=".github/assets/icons/bell.svg" width="22" height="22" alt=""></picture> Capabilities
@@ -368,6 +408,18 @@ it is not in memory. Check what your app does at boot before adding it to every 
 
 <a id="upgrading"></a>
 ## Upgrading
+
+<a id="to-060"></a>
+### To 0.6.0
+
+The plugin needs PAM Native 1.61.0. Update both together:
+
+```bash
+pam composer require -W pushinbr/pam-native:^1.61 pushinbr/pam-native-notifications:^0.6
+```
+
+No code changes. An app that turns on
+[`deliveryReceipts`](#receipts-with-the-app-closed-on-ios) registers one more App ID.
 
 <a id="to-050"></a>
 ### To 0.5.0
