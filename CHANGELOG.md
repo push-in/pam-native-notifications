@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.5.0 - 2026-12-24
+
+### Added
+
+- `PushRenderingRule::deliveredEndpoint()`: a delivery receipt the plugin sends
+  natively when a push of the rule reaches the device, with the app open, in the
+  background or stopped, even when the notification is suppressed or notifications
+  are off. Receipts of one `key` are merged and only the highest `sequence` is sent,
+  with the token of the push's own account. Android uses one network-constrained
+  JobScheduler job (expedited on Android 12+, at most 6 attempts in 24 hours, no
+  polling); iOS sends it inside the background time of a `content-available` push.
+  Rules without it behave as before.
+
+### Fixed
+
+- iOS: a push with both an APNs `alert` and `content-available: 1` was shown twice
+  when a rule matched it, once by the system and once by the rule. The rule now only
+  dismisses conversations for such a push. The background completion also has a
+  25-second limit.
+
 ## 0.4.0 - 2026-12-23
 
 ### Changed

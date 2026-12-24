@@ -224,8 +224,21 @@ public enum PluginPushNotifications {
         let dataJson = JSONSerialization.isValidJSONObject(data)
             ? (try? JSONSerialization.data(withJSONObject: data)).map { String(decoding: $0, as: UTF8.self) } ?? "{}"
             : "{}"
+        let displayed = !title.isEmpty || !body.isEmpty
+        let work = PamRemotePushWork(completion)
+        // Next to the notification, never before it.
+        DispatchQueue.global(qos: .utility).async {
+            guard let (rule, variables) = PamPushRendering.match(id: id, title: title, body: body, dataJson: dataJson),
+                  let receipt = PamPushDelivery.receipt(rule: rule, variables: variables) else {
+                work.finish(newData: false)
+                return
+            }
+            PamPushDelivery.deliver(receipt) { work.finish(newData: $0) }
+        }
         DispatchQueue.global(qos: .userInitiated).async {
-            let rendered = PamPushRendering.render(id: id, title: title, body: body, dataJson: dataJson)
+            let rendered = displayed
+                ? PamPushRendering.renderDisplayed(id: id, title: title, body: body, dataJson: dataJson)
+                : PamPushRendering.render(id: id, title: title, body: body, dataJson: dataJson)
             PushTokenRegistry.shared.report(
                 event: 1,
                 id: id,
@@ -237,9 +250,44 @@ public enum PluginPushNotifications {
             )
             // Give UserNotifications a moment to persist the posted request.
             DispatchQueue.main.asyncAfter(deadline: .now() + (rendered ? 0.5 : 0)) {
-                completion(rendered ? .newData : .noData)
+                work.finish(newData: rendered)
             }
         }
+    }
+}
+
+/// The background time of one `content-available` push: UIKit's completion runs
+/// once, on the main thread, when the notification and the delivery receipt
+/// are both done or when iOS is about to suspend the app.
+final class PamRemotePushWork: @unchecked Sendable {
+    /// iOS gives about 30 seconds and penalizes an app that misses them.
+    static let limit: TimeInterval = 25
+    private let lock = NSLock()
+    private var completion: ((UIBackgroundFetchResult) -> Void)?
+    private var remaining = 2
+    private var newData = false
+
+    init(limit: TimeInterval = PamRemotePushWork.limit, _ completion: @escaping (UIBackgroundFetchResult) -> Void) {
+        self.completion = completion
+        DispatchQueue.main.asyncAfter(deadline: .now() + limit) { [weak self] in self?.end() }
+    }
+
+    func finish(newData: Bool) {
+        lock.lock()
+        self.newData = self.newData || newData
+        remaining -= 1
+        let done = remaining <= 0
+        lock.unlock()
+        if done { DispatchQueue.main.async { self.end() } }
+    }
+
+    private func end() {
+        lock.lock()
+        let pending = completion
+        completion = nil
+        let result: UIBackgroundFetchResult = newData ? .newData : .noData
+        lock.unlock()
+        pending?(result)
     }
 }
 

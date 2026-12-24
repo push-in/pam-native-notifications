@@ -288,6 +288,13 @@ internal object NotificationTemplate {
     private val PLACEHOLDER = Regex("\\{([A-Za-z0-9_.:|-]{1,128})\\}")
     private const val CREDENTIAL = "credential:"
 
+    /** Placeholder names a template uses. */
+    fun names(template: String): List<String> = PLACEHOLDER.findAll(template).map { it.groupValues[1] }.toList()
+
+    /** Push data fields a `credential:` placeholder looks the account up in (empty for any other name). */
+    fun credentialFields(name: String): List<String> =
+        if (name.startsWith(CREDENTIAL)) name.removePrefix(CREDENTIAL).split('|') else emptyList()
+
     fun variables(dataJson: String): Map<String, String> {
         val data = runCatching { JSONObject(dataJson) }.getOrDefault(JSONObject())
         return buildMap {
