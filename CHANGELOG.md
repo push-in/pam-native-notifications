@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- `deliveryReceipts` option and `deliveryReceiptUrl` value: an iOS Notification Service
+  Extension that returns the receipt a push carries (`pam_delivery_receipt`), also when
+  the user swiped the app away. The notification is shown untouched, at most 5 seconds
+  later, and always once. The address is compiled into the app, redirects are refused,
+  and the extension has no access to the app's session, keychain or files. Off by
+  default: apps that do not turn it on get no extension and need no new App ID.
+  Requires PAM Native 1.61.0.
+
 ## 0.5.0 - 2026-12-24
 
 ### Added

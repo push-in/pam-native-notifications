@@ -14,4 +14,5 @@ require __DIR__.'/ios-entitlements.php';
 require __DIR__.'/firebase-messaging.php';
 require __DIR__.'/conversation-option.php';
 require __DIR__.'/delivery-receipts.php';
+require __DIR__.'/notification-service.php';
 echo "{$assertions} assertions, 0 failures\n";

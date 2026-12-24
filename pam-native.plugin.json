@@ -3,7 +3,7 @@
     "version": 1,
     "protocol": 1,
     "pamNative": {
-        "minimum": "1.60.0",
+        "minimum": "1.61.0",
         "maximumExclusive": "2.0.0"
     },
     "php": {
@@ -50,6 +50,31 @@
                 },
                 "ios": {
                     "infoPlist": "ios/conversation/Info.plist"
+                }
+            },
+            "deliveryReceipts": {
+                "description": "iOS Notification Service Extension that returns the receipt of a push to deliveryReceiptUrl, with the app closed too.",
+                "ios": {
+                    "extensions": [
+                        {
+                            "kind": 3,
+                            "name": "PamNotificationService",
+                            "bundleSuffix": "notification-service",
+                            "sourceDirs": [
+                                "ios/NotificationService"
+                            ],
+                            "infoPlist": "ios/NotificationService/Info.plist"
+                        }
+                    ]
+                }
+            }
+        },
+        "fields": {
+            "deliveryReceiptUrl": {
+                "type": "url",
+                "description": "Address that receives the receipts of deliveryReceipts.",
+                "ios": {
+                    "plistKey": "PamDeliveryReceiptURL"
                 }
             }
         }
