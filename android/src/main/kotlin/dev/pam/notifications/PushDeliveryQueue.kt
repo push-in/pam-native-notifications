@@ -15,6 +15,8 @@ internal data class PushReceipt(
     val variables: Map<String, String>,
     val attempts: Int = 0,
     val queuedAt: Long = 0,
+    /** Accounts whose credential the endpoint uses; signing one out drops the receipt. */
+    val accounts: List<String> = emptyList(),
 ) {
     companion object {
         private const val MAX_VARIABLES = 4_096
@@ -38,6 +40,8 @@ internal data class PushReceipt(
             val known = if (merged) variables + ("sequence" to sequence.toString()) else variables
             if (!filled(names, known) || NotificationEndpoint.missingCredential(endpoint, variables, credentials)) return null
 
+            if (NotificationEndpoint.dotSegments(NotificationTemplate.render(endpoint.optString("url"), known))) return null
+
             val used = (names + names.flatMap(NotificationTemplate::credentialFields))
                 .filter { it in variables && !(merged && it == "sequence") }
                 .associateWith(variables::getValue)
@@ -48,7 +52,7 @@ internal data class PushReceipt(
             val key = if (merged) NotificationTemplate.render(keyTemplate, variables) else variables["_id"].orEmpty()
             val identity = JSONArray(listOf(endpoint.optString("url"), JSONArray(accounts), key)).toString()
 
-            return PushReceipt(PamNotificationCredentials.slot(identity), sequence, endpoint, used, queuedAt = now)
+            return PushReceipt(PamNotificationCredentials.slot(identity), sequence, endpoint, used, queuedAt = now, accounts = accounts)
         }
 
         /** True when the push carries a value for every data field in [names]. */
@@ -73,6 +77,7 @@ internal data class PushReceipt(
                 variables = stored.keys().asSequence().toList().associateWith(stored::getString),
                 attempts = json.getInt("attempts"),
                 queuedAt = json.getLong("queuedAt"),
+                accounts = json.getJSONArray("accounts").let { list -> (0 until list.length()).map(list::getString) },
             )
         }.getOrNull()
     }
@@ -87,6 +92,7 @@ internal data class PushReceipt(
         .put("variables", JSONObject(variables))
         .put("attempts", attempts)
         .put("queuedAt", queuedAt)
+        .put("accounts", JSONArray(accounts))
 }
 
 /** Bounded queue of receipts, one per subject. Not thread-safe: PamPushDelivery holds the lock. */
@@ -119,6 +125,11 @@ internal class PushDeliveryQueue private constructor(private val receipts: Linke
     fun release(sent: PushReceipt) {
         val waiting = receipts[sent.identity] ?: return
         if (waiting.sequence == sent.sequence) receipts[sent.identity] = waiting.copy(attempts = (waiting.attempts - 1).coerceAtLeast(0))
+    }
+
+    /** Forgets the receipts of accounts that no longer [signedIn]. */
+    fun retain(signedIn: (String) -> Boolean) {
+        receipts.values.removeAll { receipt -> !receipt.accounts.all(signedIn) }
     }
 
     fun json(): String = JSONArray().also { list -> receipts.values.forEach { list.put(it.toJson()) } }.toString()

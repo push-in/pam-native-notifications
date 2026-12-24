@@ -51,12 +51,28 @@ final class PushDeliveryTests: XCTestCase {
         let valid = try XCTUnwrap(PamPushDelivery.receipt(rule: authenticated(), variables: push(), credentials: credentials))
         XCTAssertEqual(valid.sequence, 7)
         XCTAssertEqual(valid.variables["sequence"], "7")
-        for refused in [push(sequence: nil), push(sequence: ""), push(sequence: "0"), push(sequence: "x"), push(chat: ""), push(user: "user-c"), push(user: "")] {
+        for refused in [push(sequence: nil), push(sequence: ""), push(sequence: "0"), push(sequence: "x"), push(chat: ""), push(chat: "."), push(chat: ".."), push(user: "user-c"), push(user: "")] {
             XCTAssertNil(PamPushDelivery.receipt(rule: authenticated(), variables: refused, credentials: credentials))
         }
         XCTAssertNil(PamPushDelivery.receipt(rule: [:], variables: push(), credentials: credentials))
         let other = try XCTUnwrap(PamPushDelivery.receipt(rule: authenticated(), variables: push(user: "user-b"), credentials: credentials))
         XCTAssertNotEqual(valid.identity, other.identity)
+    }
+
+    func testAPushValueNeverBecomesADotSegment() {
+        for url in ["https://a.test/x/./y", "https://a.test/x/..", "https://a.test/%2E%2e/y", "https://a.test/.%2e?q=1", "https://a.test/x/..#f"] {
+            XCTAssertTrue(PamNotificationEndpoint.hasDotSegments(url), url)
+        }
+        for url in ["https://a.test", "https://a.test/a.b/...", "https://a.test/v1.0/x", "https://a.test/x?p=/../y"] {
+            XCTAssertFalse(PamNotificationEndpoint.hasDotSegments(url), url)
+        }
+        // Every endpoint is covered, replies included: no request is made.
+        let refused = expectation(description: "refused")
+        PamNotificationEndpoint.send(["method": "POST", "url": "https://a.test/chats/{chat_id}/read"], variables: ["chat_id": ".."]) { status in
+            XCTAssertEqual(status, 0)
+            refused.fulfill()
+        }
+        wait(for: [refused], timeout: 1)
     }
 
     func testAnOlderOrRepeatedSequenceIsNotSentAgain() throws {

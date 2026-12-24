@@ -336,7 +336,10 @@ PushRendering::forType('chat.message')
   `{sequence}`. Without both, every push sends its own receipt.
 - Nothing is sent when the push lacks a data field the endpoint, key or sequence uses,
   so the server chooses per push whether it wants a receipt. Nothing is sent either
-  when the push's account has no `NotificationCredentials` token on the device.
+  when the push's account has no `NotificationCredentials` token on the device, and
+  removing that token (sign-out) also drops the receipts the account still had queued.
+- A push value that would turn a whole URL segment into `.` or `..` is refused, here
+  and in every other notification endpoint.
 - No answer, HTTP 408, 425, 429 and 5xx are retried; any other status is final. The
   same receipt can arrive twice, so the endpoint must be idempotent.
 - A receipt means "reached the device", not "read". If your server derives presence

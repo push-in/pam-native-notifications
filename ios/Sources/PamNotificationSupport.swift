@@ -137,6 +137,16 @@ enum PamNotificationEndpoint {
         sendForResult(endpoint, variables: variables) { status, _ in completion(status) }
     }
 
+    /// True when a path segment of the rendered `url` is "." or "..": a push
+    /// value there would send the request, and its token, to another route.
+    static func hasDotSegments(_ url: String) -> Bool {
+        let path = url.prefix { $0 != "?" && $0 != "#" }
+        guard let authority = path.range(of: "://") else { return false }
+        return path[authority.upperBound...].split(separator: "/", omittingEmptySubsequences: false).dropFirst().contains { segment in
+            [".", ".."].contains(segment.lowercased().replacingOccurrences(of: "%2e", with: "."))
+        }
+    }
+
     /// HTTP status (0 without a response) and the error response's JSON `message`.
     static func sendForResult(_ endpoint: [String: Any], variables: [String: String], completion: @escaping (Int, String?) -> Void) {
         let resultCompletion = completion
@@ -149,7 +159,7 @@ enum PamNotificationEndpoint {
         let rendered = PamNotificationTemplate.render(template, variables, encode: {
             $0.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(CharacterSet(charactersIn: "-._~"))) ?? ""
         })
-        guard let url = URL(string: rendered), let scheme = url.scheme?.lowercased(), url.host != nil, url.user == nil else {
+        guard !hasDotSegments(rendered), let url = URL(string: rendered), let scheme = url.scheme?.lowercased(), url.host != nil, url.user == nil else {
             completion(0)
             return
         }

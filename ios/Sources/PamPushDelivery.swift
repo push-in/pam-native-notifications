@@ -46,6 +46,7 @@ enum PamPushDelivery {
         }
         let names = strings(endpoint).flatMap { PamNotificationTemplate.names($0) }
         guard filled(names, known),
+              !PamNotificationEndpoint.hasDotSegments(PamNotificationTemplate.render((endpoint["url"] as? String) ?? "", known)),
               !PamNotificationEndpoint.missingCredential(endpoint, variables: variables, credentials: credentials) else { return nil }
 
         let accounts = Set(names.map { PamNotificationCredentials.normalize(PamNotificationTemplate.credentialAccount($0, variables)) })

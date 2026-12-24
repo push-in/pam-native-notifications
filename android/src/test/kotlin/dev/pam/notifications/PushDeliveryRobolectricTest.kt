@@ -166,6 +166,77 @@ class PushDeliveryRobolectricTest {
     }
 
     @Test
+    fun aRedeliveredPushSchedulesTheReceiptADeadProcessLeftBehind() {
+        arrive(data())
+        val stored = context.getSharedPreferences("pam-native-push-delivery", Context.MODE_PRIVATE).getString("queue", null)
+        // The process died after storing the receipt and before scheduling its job.
+        PamPushDelivery.forget(context)
+        PamPushDelivery.send = { _, receipt, _ -> requests += receipt; status }
+        scheduler.cancelAll()
+        context.getSharedPreferences("pam-native-push-delivery", Context.MODE_PRIVATE).edit().putString("queue", stored).commit()
+        assertEquals(1, PamPushDelivery.queued(context))
+
+        arrive(data())
+        assertEquals(1, scheduler.allPendingJobs.size)
+        assertFalse(runJob())
+        assertEquals(1, requests.size)
+    }
+
+    @Test
+    fun aRedeliveredPushKeepsTheRetryAlreadyScheduled() {
+        arrive(data())
+        status = 503
+        assertTrue(runJob())
+        val retry = scheduler.allPendingJobs.single()
+        arrive(data())
+        assertTrue(retry === scheduler.allPendingJobs.single())
+        assertEquals(1, PamPushDelivery.queued(context))
+    }
+
+    @Test
+    fun signingOutRemovesOnlyThatAccountFromTheQueue() {
+        fun users() = JSONArray(context.getSharedPreferences("pam-native-push-delivery", Context.MODE_PRIVATE).getString("queue", "[]"))
+            .let { list -> (0 until list.length()).map { list.getJSONObject(it).getJSONObject("variables").getString("user_id") }.toSet() }
+        fun both() {
+            PamNotificationCredentials.replace(context, mapOf("user-a" to "token-a", "user-b" to "token-b"))
+            arrive(data(user = "user-a"))
+            arrive(data(user = "user-b"))
+            assertEquals(setOf("user-a", "user-b"), users())
+        }
+        both()
+        // The app syncs the same accounts at every start, sometimes with a new token.
+        PamNotificationCredentials.replace(context, mapOf("user-a" to "new-token", "user-b" to "token-b"))
+        PamNotificationCredentials.set(context, "user-a", "newer-token")
+        assertEquals(setOf("user-a", "user-b"), users())
+        PamNotificationCredentials.remove(context, " USER-A ")
+        assertEquals(setOf("user-b"), users())
+        both()
+        PamNotificationCredentials.replace(context, mapOf("user-a" to "token-a"))
+        assertEquals(setOf("user-a"), users())
+        both()
+        PamNotificationCredentials.clear(context)
+        assertEquals(emptySet<String>(), users())
+    }
+
+    @Test
+    fun aPushValueNeverBecomesADotSegment() {
+        arrive(data(chat = "."))
+        arrive(data(chat = ".."))
+        assertEquals(0, PamPushDelivery.queued(context))
+        for (url in listOf("https://a.test/x/./y", "https://a.test/x/..", "https://a.test/%2E%2e/y", "https://a.test/.%2e?q=1", "https://a.test/x/..#f")) {
+            assertTrue(url, NotificationEndpoint.dotSegments(url))
+        }
+        for (url in listOf("https://a.test", "https://a.test/a.b/...", "https://a.test/v1.0/x", "https://a.test/x?p=/../y")) {
+            assertFalse(url, NotificationEndpoint.dotSegments(url))
+        }
+        // Every endpoint is covered, replies included: no request is made.
+        val refused = runCatching {
+            NotificationEndpoint.send(context, JSONObject().put("method", "POST").put("url", "https://a.test/chats/{chat_id}/read"), mapOf("chat_id" to ".."))
+        }.exceptionOrNull()
+        assertTrue(refused is IllegalArgumentException)
+    }
+
+    @Test
     fun aFinalAnswerIsNeverRepeated() {
         for (final in listOf(400, 401, 403, 404, 409, 422, 302)) {
             status = final

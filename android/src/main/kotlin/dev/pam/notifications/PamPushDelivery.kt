@@ -58,10 +58,26 @@ internal object PamPushDelivery {
             if (rule.optJSONObject("delivered") == null) return
             val variables = NotificationTemplate.variables(dataJson) + mapOf("_id" to id, "_title" to title, "_body" to body)
             val receipt = PushReceipt.from(rule, variables, System.currentTimeMillis()) { PamNotificationCredentials.token(context, it) } ?: return
-            val added = transaction(context) { queue -> (sent[receipt.identity] ?: 0L) < receipt.sequence && queue.add(receipt) }
-            if (added) schedule(context)
+            var added = false
+            val waiting = transaction(context) { queue ->
+                // Checked again under the lock: a sign-out either removes this receipt or is seen here.
+                val wanted = (sent[receipt.identity] ?: 0L) < receipt.sequence && receipt.accounts.all { PamNotificationCredentials.has(context, it) }
+                if (wanted) added = queue.add(receipt)
+                wanted
+            }
+            // The same push again: only a process that died before scheduling left it without a job.
+            if (added || (waiting && context.getSystemService(JobScheduler::class.java).getPendingJob(JOB_ID) == null)) schedule(context)
         } catch (_: Exception) {
             // The receipt is best effort: the app reports it again when opened.
+        }
+    }
+
+    /** Signed-out accounts leave the queue at once; the others keep theirs. */
+    fun credentialsChanged(context: Context) {
+        try {
+            transaction(context) { queue -> queue.retain { PamNotificationCredentials.has(context, it) } }
+        } catch (_: Exception) {
+            // The job checks the credential again before every request.
         }
     }
 

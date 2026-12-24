@@ -11,6 +11,7 @@
   with the token of the push's own account. Android uses one network-constrained
   JobScheduler job (expedited on Android 12+, at most 6 attempts in 24 hours, no
   polling); iOS sends it inside the background time of a `content-available` push.
+  Removing an account's credential drops its queued receipts.
   Rules without it behave as before.
 
 ### Fixed
@@ -19,6 +20,12 @@
   when a rule matched it, once by the system and once by the rule. The rule now only
   dismisses conversations for such a push. The background completion also has a
   25-second limit.
+
+### Security
+
+- Notification endpoints (replies, mark as read, buttons, token registration and
+  receipts) refuse a URL whose rendered path has a `.` or `..` segment, so a push
+  value can no longer point the request, and its token, at another route.
 
 ## 0.4.0 - 2026-12-23
 
