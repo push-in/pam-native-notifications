@@ -324,6 +324,28 @@ class PushDeliveryRobolectricTest {
         for (secret in listOf("secret words", "Alice", "token-a")) assertFalse(secret, stored.contains(secret))
     }
 
+    /** Every preference file of the app, with its values: what a push could have left on the device. */
+    private fun storedPreferences(): Map<String, Map<String, *>> {
+        val files = java.io.File(context.applicationInfo.dataDir, "shared_prefs").list().orEmpty()
+            .filter { it.endsWith(".xml") }.map { it.removeSuffix(".xml") }
+        return (files + listOf("pam-native-push-delivery", "pam-native-push-rendering")).toSortedSet()
+            .associateWith { context.getSharedPreferences(it, Context.MODE_PRIVATE).all.toMap() }
+    }
+
+    /** The default: an app that registers no rule. The 0.5.0 promise is that no request leaves the device. */
+    @Test
+    fun withoutAnyRuleAPushSchedulesNothingAndStoresNothing() {
+        PamPushRendering.clear(context)
+        val before = storedPreferences()
+        arrive(data())
+        arrive(data(chat = "chat-2", sequence = "8", user = "user-b"))
+        assertEquals(before, storedPreferences())
+        assertEquals(0, PamPushDelivery.queued(context))
+        assertNull(scheduler.getPendingJob(PamPushDelivery.JOB_ID))
+        assertTrue(scheduler.allPendingJobs.isEmpty())
+        assertTrue(requests.isEmpty())
+    }
+
     @Test
     fun rulesWithoutAnEndpointDoNothing() {
         PamPushRendering.clear(context)
@@ -331,6 +353,9 @@ class PushDeliveryRobolectricTest {
         arrive(data())
         assertEquals(0, PamPushDelivery.queued(context))
         assertNull(context.getSharedPreferences("pam-native-push-delivery", Context.MODE_PRIVATE).getString("queue", null))
+        assertNull(scheduler.getPendingJob(PamPushDelivery.JOB_ID))
+        assertTrue(scheduler.allPendingJobs.isEmpty())
+        assertTrue(requests.isEmpty())
     }
 
     @Test

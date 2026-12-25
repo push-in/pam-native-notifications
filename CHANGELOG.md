@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Tests
+
+- `PushDeliveryRobolectricTest`: the default case of delivery receipts, an app
+  that registers no rule. A push stores nothing, schedules no JobScheduler job and
+  makes no request. The test for rules without `deliveredEndpoint()` also checks
+  that no job is scheduled (push-in/pam-team#1169).
+
 ## 0.6.0 - 2026-12-24
 
 ### Added
