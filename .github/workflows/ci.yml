@@ -17,6 +17,10 @@ jobs:
   php:
     name: PHP contracts
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        dependencies: [highest, lowest]
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -30,7 +34,7 @@ jobs:
       - name: Validate package metadata
         run: composer validate --strict --no-check-lock
       - name: Install the PAM Native core this plugin resolves to
-        run: composer update --prefer-dist --no-interaction --no-progress
+        run: composer update --prefer-dist --no-interaction --no-progress ${{ matrix.dependencies == 'lowest' && '--prefer-lowest' || '' }}
       - name: Run package contracts
         run: composer test
 
