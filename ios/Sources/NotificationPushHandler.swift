@@ -16,4 +16,10 @@ final class NotificationPushHandler: PushEventHandler {
     // `launchOptions[.remoteNotification]` before PHP boots.
     func didLaunch(response: UNNotificationResponse) { PluginPushNotifications.didLaunch(response: response) }
     func didLaunch(remoteNotification userInfo: [AnyHashable: Any]) { PluginPushNotifications.didLaunch(remoteNotification: userInfo) }
+    // Foreground presentation of an APNs alert (`willPresent`): `[]` when a
+    // rule suppresses it. Hosts on an older PAM Native never ask and keep
+    // showing the banner.
+    func presentationOptions(for notification: UNNotification) -> UNNotificationPresentationOptions? {
+        PluginPushNotifications.presentationOptions(for: notification)
+    }
 }

@@ -185,6 +185,33 @@ final class NativeCapabilitiesParityTests: XCTestCase {
         XCTAssertTrue(PamActiveRoute.matches(rules, [:]))
     }
 
+    /// willPresent of an APNs alert while the app is open: the
+    /// rule's suppression hides it, and anything else keeps the host's banner.
+    func testAlertPushIsHiddenOnlyWhenItsRuleSuppressesIt() throws {
+        try PamPushRendering.register(#"""
+        {"type":"order","kind":2,"field":"type","title":"{_title}",
+         "suppress":[{"route":"order","params":{"id":"{order}"}}]}
+        """#)
+        try PamPushRendering.register(#"{"type":"promo","kind":2,"field":"type","title":"{_title}","suppress":[{"foreground":true}]}"#)
+        try PamPushRendering.register(#"{"type":"news","kind":2,"field":"type","title":"{_title}"}"#)
+        func push(_ type: String, order: String = "") -> [AnyHashable: Any] {
+            ["aps": ["alert": ["title": "Status", "body": "Shipped"]], "type": type, "order": order, "id": "p-\(type)"]
+        }
+        PamActiveRoute.update(name: "order", paramsJson: #"{"id":"o-1"}"#, path: "/orders/o-1")
+        PamActiveRoute.foregroundOverride = true
+        XCTAssertEqual(PluginPushNotifications.presentationOptions(remoteUserInfo: push("order", order: "o-1")), [])
+        XCTAssertNil(PluginPushNotifications.presentationOptions(remoteUserInfo: push("order", order: "o-2")))
+        XCTAssertEqual(PluginPushNotifications.presentationOptions(remoteUserInfo: push("promo")), [])
+        XCTAssertNil(PluginPushNotifications.presentationOptions(remoteUserInfo: push("news")))
+        XCTAssertNil(PluginPushNotifications.presentationOptions(remoteUserInfo: push("unknown")))
+        XCTAssertNil(PluginPushNotifications.presentationOptions(remoteUserInfo: ["aps": ["alert": "Hi"]]))
+        // In the background, iOS presents the alert without asking the app;
+        // a stale foreground state must still not hide it.
+        PamActiveRoute.foregroundOverride = false
+        XCTAssertNil(PluginPushNotifications.presentationOptions(remoteUserInfo: push("order", order: "o-1")))
+        XCTAssertNil(PluginPushNotifications.presentationOptions(remoteUserInfo: push("promo")))
+    }
+
     #if PAM_OPTION_CONVERSATION
     func testPushRenderingRuleSuppressedForOpenConversation() throws {
         try PamPushRendering.register(#"""
@@ -198,6 +225,15 @@ final class NativeCapabilitiesParityTests: XCTestCase {
         let data = #"{"type":"message","chat":"c-1","text":"oi","senderName":"Ana","message_id":"m1"}"#
         XCTAssertTrue(PamPushRendering.render(id: "p1", title: "", body: "", dataJson: data))
         XCTAssertFalse(PamPushRendering.render(id: "p2", title: "", body: "", dataJson: #"{"type":"other"}"#))
+        // The same rule hides the APNs alert of a message for the open chat.
+        let alert: [AnyHashable: Any] = [
+            "aps": ["alert": ["title": "Ana", "body": "oi"]],
+            "type": "message", "chat": "c-1", "text": "oi", "senderName": "Ana", "message_id": "m1",
+        ]
+        XCTAssertEqual(PluginPushNotifications.presentationOptions(remoteUserInfo: alert), [])
+        var otherChat = alert
+        otherChat["chat"] = "c-2"
+        XCTAssertNil(PluginPushNotifications.presentationOptions(remoteUserInfo: otherChat))
         XCTAssertThrowsError(try PamPushRendering.register(#"{"type":"","kind":1}"#))
     }
     #else

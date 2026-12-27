@@ -620,6 +620,19 @@ public enum PamPushRendering {
         return apply(rule, variables: variables, dataJson: dataJson, id: id)
     }
 
+    /// An APNs alert iOS is about to show while the app is open: true when
+    /// its notification or conversation rule suppresses it (the open route,
+    /// or the app in the foreground), as `render` would for a data-only push.
+    static func suppressesDisplayed(id: String, title: String, body: String, dataJson: String) -> Bool {
+        guard let (rule, variables) = match(id: id, title: title, body: body, dataJson: dataJson) else { return false }
+        switch (rule["kind"] as? NSNumber)?.intValue {
+        case kindNotification, kindConversation:
+            return PamActiveRoute.matches(rule["suppress"] as? [[String: Any]], variables)
+        default:
+            return false
+        }
+    }
+
     /// The rule of a push and the values its templates see.
     static func match(id: String, title: String, body: String, dataJson: String) -> (rule: [String: Any], variables: [String: String])? {
         guard let data = try? JSONSerialization.jsonObject(with: Data(dataJson.utf8)) as? [String: Any],

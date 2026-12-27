@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Fixed
+
+- iOS: an APNs push with an `alert` that arrives while the app is open is no
+  longer shown as a banner when its rule suppresses it
+  (`suppressInForeground()`, `suppressWhenRoute()`), as for data-only pushes.
+  The plugin answers the host's `PushEventHandler.presentationOptions(for:)`
+  hook, added in PAM Native 1.62.0; an older host keeps showing the banner.
+
 ### Tests
 
 - `PushDeliveryRobolectricTest`: the default case of delivery receipts, an app
