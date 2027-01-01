@@ -18,7 +18,7 @@ import org.robolectric.annotation.Config
 /**
  * The launcher activity is exported: any installed app, or a web page through
  * an intent: link, can start it with notification-open extras. Before 0.1.15
- * (push-in/pam-team#152) the plugin trusted them, so a forged open made the
+ * the plugin trusted them, so a forged open made the
  * app send its stored bearer token to a URL of the attacker's choice. This
  * runs that attack end to end through the real PluginHostProvider listener,
  * with a running app and with a cold start.

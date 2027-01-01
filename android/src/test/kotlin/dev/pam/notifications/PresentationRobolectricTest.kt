@@ -29,8 +29,7 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * What PushRenderingRule::color(), largeIcon(), image(), the channel() options
- * and suppressInForeground() do to the notification a push renders
- * (push-in/pam-team#37). Images come from the app's private `pam-files`, so the
+ * and suppressInForeground() do to the notification a push renders. Images come from the app's private `pam-files`, so the
  * test needs no network; NATIVE graphics decodes them for real.
  */
 @RunWith(RobolectricTestRunner::class)

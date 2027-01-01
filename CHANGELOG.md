@@ -7,7 +7,7 @@
 - `PushDeliveryRobolectricTest`: the default case of delivery receipts, an app
   that registers no rule. A push stores nothing, schedules no JobScheduler job and
   makes no request. The test for rules without `deliveredEndpoint()` also checks
-  that no job is scheduled (push-in/pam-team#1169).
+  that no job is scheduled.
 
 ## 0.6.0 - 2026-12-24
 
@@ -54,7 +54,7 @@
 ### Changed
 
 - **The plugin asks PAM Native for Firebase Cloud Messaging**
-  (`android.firebaseMessaging` and `ios.firebaseMessaging`; push-in/pam-team#739).
+  (`android.firebaseMessaging` and `ios.firebaseMessaging`).
   From PAM Native 1.60.0 a Firebase client file (`google-services.json`,
   `GoogleService-Info.plist`) no longer adds FCM by itself, so an app that uses
   Firebase only for Analytics or Remote Config gets no push permission, service
@@ -68,7 +68,7 @@
 
 - iOS: `PushRenderingRule::image()` shows the picture as an image attachment of
   the rendered notification (thumbnail in the banner, full image when expanded),
-  the counterpart of Android's `BigPictureStyle` (push-in/pam-team#37). HTTPS
+  the counterpart of Android's `BigPictureStyle`. HTTPS
   (HTTP only in debug builds) or a private `pam-files` image, PNG, JPEG, GIF or
   HEIC up to 2 MiB, detected from the bytes; a download stops past 2 MiB, on a
   redirect to anything but HTTPS, or after about 4 seconds, and the notification
@@ -80,7 +80,7 @@
   `image()` picture: HTTPS only in release builds (HTTP in debug, as on
   Android), every redirect re-checked, an ephemeral session that never sends
   the app's cookies, and the 2 MiB cap enforced while streaming instead of after
-  the whole body was in memory (push-in/pam-team#1049).
+  the whole body was in memory.
 
 ### Documentation
 
@@ -126,7 +126,7 @@
 
 ### Changed
 
-- **Conversations are opt-in** (push-in/pam-team#734). An app built with only
+- **Conversations are opt-in**. An app built with only
   push notifications was rejected by App Review under guideline 2.5.19 ("hidden
   features: messaging"): every app got the conversation code, the `Intents`
   framework, `INSendMessageIntent` and text-input notification actions.
@@ -153,12 +153,12 @@
 
 - iOS: the plugin declares the `remote-notification` background mode
   (`ios/Info.plist`). PAM Native 1.58 stops declaring it in every app's host
-  `Info.plist` (push-in/pam-team#734, #738); with this version, data-only
+  `Info.plist`; with this version, data-only
   pushes keep waking the app in the background on any core.
 
 ### Tests
 
-- Robolectric suites for the notification-open launch (push-in/pam-team#152):
+- Robolectric suites for the notification-open launch:
   forged extras sent to the exported launcher, with the app running and with a
   cold start, call no endpoint and reach no PHP; a launch the plugin signed
   still does both. They fail against 0.1.14. No change to the shipped plugin.

@@ -59,7 +59,7 @@ final class NativeCapabilitiesParityTests: XCTestCase {
         XCTAssertFalse(throttle.shouldReport(1_000_000))
     }
 
-    /// PushRenderingRule::image() (push-in/pam-team#37): the image attachment that stands in for Android's BigPictureStyle.
+    /// PushRenderingRule::image(): the image attachment that stands in for Android's BigPictureStyle.
     func testPictureTypeComesFromTheBytesAndPrivateFilesBecomeAttachments() throws {
         XCTAssertEqual(PamNotificationPicture.imageType(Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0]))?.uniformType, "public.png")
         XCTAssertEqual(PamNotificationPicture.imageType(Data([0xFF, 0xD8, 0xFF, 0xE0]))?.uniformType, "public.jpeg")
