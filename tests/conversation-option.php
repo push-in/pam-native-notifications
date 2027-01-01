@@ -5,7 +5,7 @@ declare(strict_types=1);
 // App Review rejected an app that only used push notifications under guideline
 // 2.5.19 ("hidden features: messaging"): the plugin shipped conversation code,
 // the Intents framework and INSendMessageIntent to every app. Conversations are
-// now the "conversation" option (push-in/pam-team#734). This checks, on Linux,
+// now the "conversation" option. This checks, on Linux,
 // what an app gets with the option off and on.
 
 use Pam\Native\Cli\Project\PluginPlans;

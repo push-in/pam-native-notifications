@@ -17,7 +17,7 @@ import org.robolectric.annotation.Config
 
 /**
  * Conversations, inline reply and mark-as-read need
- * `"plugins": {"notifications": {"conversation": true}}` (push-in/pam-team#734).
+ * `"plugins": {"notifications": {"conversation": true}}`.
  * The option's manifest fragment adds the meta-data this reads; iOS leaves the
  * code out of apps without it, so Android refuses the same calls.
  */

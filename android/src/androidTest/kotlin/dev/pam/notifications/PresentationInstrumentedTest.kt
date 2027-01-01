@@ -26,8 +26,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * Each PushRenderingRule presentation on a real system notification shade
- * (push-in/pam-team#37): what the system keeps of the posted notification is
+ * Each PushRenderingRule presentation on a real system notification shade: what the system keeps of the posted notification is
  * asserted, and the expanded shade is saved as a PNG per presentation in the
  * runner's additional test output (pulled by Gradle into
  * build/outputs/connected_android_test_additional_output/).

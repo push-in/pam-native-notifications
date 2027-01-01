@@ -1,8 +1,8 @@
 import XCTest
 @testable import PamNativeNotifications
 
-/// URL rules shared by the notification picture and the conversation avatar
-/// (push-in/pam-team#1049): a refused URL never reaches the network.
+/// URL rules shared by the notification picture and the conversation avatar:
+/// a refused URL never reaches the network.
 final class PamNotificationPictureTests: XCTestCase {
     func testAllowedNeedsHostWithoutCredentials() {
         XCTAssertTrue(PamNotificationPicture.allowed(URL(string: "https://example.com/a.png")!))
