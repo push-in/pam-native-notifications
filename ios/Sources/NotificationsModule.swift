@@ -208,22 +208,7 @@ public enum PluginPushNotifications {
         userInfo: [AnyHashable: Any],
         completion: @escaping (UIBackgroundFetchResult) -> Void
     ) {
-        var data: [String: Any] = [:]
-        for (key, value) in userInfo {
-            guard let key = key as? String, key != "aps" else { continue }
-            data[key] = value
-        }
-        let aps = userInfo["aps"] as? [String: Any]
-        let alert = aps?["alert"] as? [String: Any]
-        let title = (alert?["title"] as? String) ?? ""
-        let body = (alert?["body"] as? String) ?? (aps?["alert"] as? String) ?? ""
-        let id = (userInfo["gcm.message_id"] as? String)
-            ?? (userInfo["google.message_id"] as? String)
-            ?? (userInfo["id"] as? String)
-            ?? UUID().uuidString
-        let dataJson = JSONSerialization.isValidJSONObject(data)
-            ? (try? JSONSerialization.data(withJSONObject: data)).map { String(decoding: $0, as: UTF8.self) } ?? "{}"
-            : "{}"
+        let (id, title, body, data, dataJson) = remoteFields(userInfo)
         let displayed = !title.isEmpty || !body.isEmpty
         let work = PamRemotePushWork(completion)
         // Next to the notification, never before it.
@@ -253,6 +238,45 @@ public enum PluginPushNotifications {
                 work.finish(newData: rendered)
             }
         }
+    }
+
+    /// `willPresent` of a push while the app is open. iOS shows an APNs alert
+    /// itself, so the rule's `suppressInForeground()` or `suppressWhenRoute()`
+    /// hides it here (`[]`). Anything else keeps the host's default (`nil`),
+    /// including the notifications this plugin posts: their rule was checked
+    /// before they were added.
+    public static func presentationOptions(for notification: UNNotification) -> UNNotificationPresentationOptions? {
+        guard notification.request.trigger is UNPushNotificationTrigger else { return nil }
+        return presentationOptions(remoteUserInfo: notification.request.content.userInfo)
+    }
+
+    static func presentationOptions(remoteUserInfo userInfo: [AnyHashable: Any]) -> UNNotificationPresentationOptions? {
+        let (id, title, body, _, dataJson) = remoteFields(userInfo)
+        return PamPushRendering.suppressesDisplayed(id: id, title: title, body: body, dataJson: dataJson) ? [] : nil
+    }
+
+    /// What the rules of a remote push see: every key but `aps` as the data,
+    /// and the alert's title and body.
+    static func remoteFields(
+        _ userInfo: [AnyHashable: Any]
+    ) -> (id: String, title: String, body: String, data: [String: Any], dataJson: String) {
+        var data: [String: Any] = [:]
+        for (key, value) in userInfo {
+            guard let key = key as? String, key != "aps" else { continue }
+            data[key] = value
+        }
+        let aps = userInfo["aps"] as? [String: Any]
+        let alert = aps?["alert"] as? [String: Any]
+        let title = (alert?["title"] as? String) ?? ""
+        let body = (alert?["body"] as? String) ?? (aps?["alert"] as? String) ?? ""
+        let id = (userInfo["gcm.message_id"] as? String)
+            ?? (userInfo["google.message_id"] as? String)
+            ?? (userInfo["id"] as? String)
+            ?? UUID().uuidString
+        let dataJson = JSONSerialization.isValidJSONObject(data)
+            ? (try? JSONSerialization.data(withJSONObject: data)).map { String(decoding: $0, as: UTF8.self) } ?? "{}"
+            : "{}"
+        return (id, title, body, data, dataJson)
     }
 }
 
